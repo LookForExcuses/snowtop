@@ -29,8 +29,10 @@ func refreshWindows() {
     for w in list {
         let layer = (w[kCGWindowLayer as String] as? Int) ?? 99
         let owner = (w[kCGWindowOwnerName as String] as? String) ?? ""
+        let pid = (w[kCGWindowOwnerPID as String] as? Int32) ?? 0
         guard layer >= 0, layer <= 8, !skipOwners.contains(owner),
-              (w[kCGWindowOwnerPID as String] as? Int32) != myPID,
+              pid != myPID,
+              !ExclusionStore.shared.isExcluded(bundleID: bundleIDForPID(pid), ownerName: owner),
               (w[kCGWindowAlpha as String] as? Double ?? 1) > 0.1,
               let b = w[kCGWindowBounds as String] as? [String: CGFloat],
               let id = w[kCGWindowNumber as String] as? Int else { continue }
@@ -538,6 +540,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         m.addItem(withTitle: "Привязка к вкладкам и панелям (доступ)…", action: #selector(axSettings), keyEquivalent: "").target = self
         m.addItem(withTitle: "Вернуть лопату", action: #selector(resetShovel), keyEquivalent: "s").target = self
         m.addItem(withTitle: "Стереть снег", action: #selector(clear), keyEquivalent: "c").target = self
+        m.addItem(.separator())
+        m.addItem(withTitle: "Настройки и исключения…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        m.addItem(withTitle: "Отправить баг-репорт…", action: #selector(openBugReport), keyEquivalent: "b").target = self
+        m.addItem(.separator())
         loginItem = m.addItem(withTitle: "Запускать при входе", action: #selector(toggleLogin), keyEquivalent: "")
         loginItem.target = self
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
@@ -589,6 +595,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         ledgeItem.state = ledgesOn ? .on : .off
     }
     @objc func axSettings() { AXPoller.openSettings() }
+    @objc func openSettings() { SettingsWindowController.shared.show() }
+    @objc func openBugReport() { BugReportWindowController.shared.show() }
     @objc func resetShovel() { shovel.reset() }
     @objc func clear() { for k in piles.keys { piles[k] = [CGFloat](repeating: 0, count: piles[k]!.count) } }
     @objc func manualUpdate() { Updater.check(silent: false) }

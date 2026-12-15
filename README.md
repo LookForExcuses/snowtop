@@ -22,6 +22,8 @@ Requires macOS 13+. Apple Silicon and Intel.
 Menu bar icon ❄️:
 - **Лопата** – a small shovel on screen: drag it anywhere, scrape snow off a window, release it near snow to stick it in
 - **Стереть снег** – clear all drifts
+- **Настройки и исключения…** – exclude specific apps so snow never settles on their windows (pick from currently open apps or `/Applications`)
+- **Отправить баг-репорт…** – report an app compatibility issue with auto-collected window & AX element diagnostics + screenshot copied to clipboard for GitHub Issues (`⌘V`)
 - **Запускать при входе** – launch at login
 - **Проверить обновления** – update in place
 
