@@ -3,6 +3,8 @@
 Falling snow for macOS that settles on the top edge of every app window and slowly builds up into drifts.
 A menu bar app, click-through, multi-monitor, ~0% CPU idle.
 
+Website and live demo: https://snowtop-chi.vercel.app
+
 ## Install
 
 **One line (recommended, also for AI agents):**

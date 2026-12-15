@@ -1,6 +1,7 @@
 # Snowtop
 > macOS menu bar app: falling snow that settles on top edges of app windows and gradually accumulates.
 
+- [Website](https://snowtop-chi.vercel.app): interactive demo and direct .zip download
 - [README](https://github.com/LookForExcuses/snowtop/blob/main/README.md): install, use, build
 - [AGENTS.md](https://github.com/LookForExcuses/snowtop/blob/main/AGENTS.md): install/update/uninstall commands for agents
 - [Install script](https://raw.githubusercontent.com/LookForExcuses/snowtop/main/install.sh)
