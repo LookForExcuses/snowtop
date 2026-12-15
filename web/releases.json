@@ -1,0 +1,158 @@
+[
+  {
+    "tag_name": "v1.0.0",
+    "name": "v1.0.0",
+    "published_at": "2026-12-15T17:13:01Z",
+    "body": "Snowtop 1.0: custom macOS app icon, native SwiftUI menu bar Popover (live snowfall intensity, drift height, lateral wind, app exclusions with icons, and bug report dialog), plus web showcase.",
+    "html_url": "https://github.com/LookForExcuses/snowtop/releases/tag/v1.0.0",
+    "assets": [
+      {
+        "name": "Snowtop-1.0.0.zip",
+        "browser_download_url": "https://github.com/LookForExcuses/snowtop/releases/download/v1.0.0/Snowtop-1.0.0.zip"
+      }
+    ]
+  },
+  {
+    "tag_name": "v0.5.0",
+    "name": "v0.5.0",
+    "published_at": "2026-12-15T13:49:28Z",
+    "body": "Clean physical window-roof snow for 100% of apps: no floating snow over internal buttons/icons, and windows docked flush under the menu bar get a subtle 3-4px snow overhang along the seam that never covers traffic lights or window titles.",
+    "html_url": "https://github.com/LookForExcuses/snowtop/releases/tag/v0.5.0",
+    "assets": [
+      {
+        "name": "Snowtop-0.5.0.zip",
+        "browser_download_url": "https://github.com/LookForExcuses/snowtop/releases/download/v0.5.0/Snowtop-0.5.0.zip"
+      }
+    ]
+  },
+  {
+    "tag_name": "v0.4.2",
+    "name": "v0.4.2",
+    "published_at": "2026-12-15T12:09:02Z",
+    "body": "Fix z-order handling: an excluded app in the background no longer masks falling snow or eats flakes meant for foreground windows.",
+    "html_url": "https://github.com/LookForExcuses/snowtop/releases/tag/v0.4.2",
+    "assets": [
+      {
+        "name": "Snowtop-0.4.2.zip",
+        "browser_download_url": "https://github.com/LookForExcuses/snowtop/releases/download/v0.4.2/Snowtop-0.4.2.zip"
+      }
+    ]
+  },
+  {
+    "tag_name": "v0.4.1",
+    "name": "v0.4.1",
+    "published_at": "2026-12-15T11:56:59Z",
+    "body": "Fix: excluded foreground apps now mask snow/flakes/shovel from windows behind them; Settings & Bug Report list all running Dock apps across all Spaces.",
+    "html_url": "https://github.com/LookForExcuses/snowtop/releases/tag/v0.4.1",
+    "assets": [
+      {
+        "name": "Snowtop-0.4.1.zip",
+        "browser_download_url": "https://github.com/LookForExcuses/snowtop/releases/download/v0.4.1/Snowtop-0.4.1.zip"
+      }
+    ]
+  },
+  {
+    "tag_name": "v0.4.0",
+    "name": "v0.4.0",
+    "published_at": "2026-12-15T11:47:32Z",
+    "body": "Added Settings & App Exclusions dialog and in-app Bug Report dialog with automatic window/AX diagnostics and screenshot attachment.",
+    "html_url": "https://github.com/LookForExcuses/snowtop/releases/tag/v0.4.0",
+    "assets": [
+      {
+        "name": "Snowtop-0.4.0.zip",
+        "browser_download_url": "https://github.com/LookForExcuses/snowtop/releases/download/v0.4.0/Snowtop-0.4.0.zip"
+      }
+    ]
+  },
+  {
+    "tag_name": "v0.3.2",
+    "name": "v0.3.2",
+    "published_at": "2026-12-15T11:11:25Z",
+    "body": "Same rule for every app: snow only on the top 64px strip (tabs, address bar, toolbar). Menu toggle for element snow.",
+    "html_url": "https://github.com/LookForExcuses/snowtop/releases/tag/v0.3.2",
+    "assets": [
+      {
+        "name": "Snowtop-0.3.2.zip",
+        "browser_download_url": "https://github.com/LookForExcuses/snowtop/releases/download/v0.3.2/Snowtop-0.3.2.zip"
+      }
+    ]
+  },
+  {
+    "tag_name": "v0.3.1",
+    "name": "v0.3.1",
+    "published_at": "2026-12-15T11:03:46Z",
+    "body": "Fix crash when the shovel was planted on a narrow ledge.",
+    "html_url": "https://github.com/LookForExcuses/snowtop/releases/tag/v0.3.1",
+    "assets": [
+      {
+        "name": "Snowtop-0.3.1.zip",
+        "browser_download_url": "https://github.com/LookForExcuses/snowtop/releases/download/v0.3.1/Snowtop-0.3.1.zip"
+      }
+    ]
+  },
+  {
+    "tag_name": "v0.3.0",
+    "name": "v0.3.0",
+    "published_at": "2026-12-15T10:52:11Z",
+    "body": "Snow now settles on tabs, address bars and buttons of any app via the Accessibility API (optional permission).",
+    "html_url": "https://github.com/LookForExcuses/snowtop/releases/tag/v0.3.0",
+    "assets": [
+      {
+        "name": "Snowtop-0.3.0.zip",
+        "browser_download_url": "https://github.com/LookForExcuses/snowtop/releases/download/v0.3.0/Snowtop-0.3.0.zip"
+      }
+    ]
+  },
+  {
+    "tag_name": "v0.2.5",
+    "name": "v0.2.5",
+    "published_at": "2026-12-15T10:42:29Z",
+    "body": "Island exclusion only when expanded; no rectangular cut in drifts.",
+    "html_url": "https://github.com/LookForExcuses/snowtop/releases/tag/v0.2.5",
+    "assets": [
+      {
+        "name": "Snowtop-0.2.5.zip",
+        "browser_download_url": "https://github.com/LookForExcuses/snowtop/releases/download/v0.2.5/Snowtop-0.2.5.zip"
+      }
+    ]
+  },
+  {
+    "tag_name": "v0.2.4",
+    "name": "v0.2.4",
+    "published_at": "2026-12-15T10:39:22Z",
+    "body": "No snow over the notch or the dynamic island; drifts are now uneven and natural instead of a flat strip.",
+    "html_url": "https://github.com/LookForExcuses/snowtop/releases/tag/v0.2.4",
+    "assets": [
+      {
+        "name": "Snowtop-0.2.4.zip",
+        "browser_download_url": "https://github.com/LookForExcuses/snowtop/releases/download/v0.2.4/Snowtop-0.2.4.zip"
+      }
+    ]
+  },
+  {
+    "tag_name": "v0.2.3",
+    "name": "v0.2.3",
+    "published_at": "2026-12-15T10:37:30Z",
+    "body": "Snow no longer draws over the menu bar or the notch; drifts on windows docked under the menu bar sit just below it.",
+    "html_url": "https://github.com/LookForExcuses/snowtop/releases/tag/v0.2.3",
+    "assets": [
+      {
+        "name": "Snowtop-0.2.3.zip",
+        "browser_download_url": "https://github.com/LookForExcuses/snowtop/releases/download/v0.2.3/Snowtop-0.2.3.zip"
+      }
+    ]
+  },
+  {
+    "tag_name": "v0.2.2",
+    "name": "v0.2.2",
+    "published_at": "2026-12-15T10:34:51Z",
+    "body": "Shovel is half the size.",
+    "html_url": "https://github.com/LookForExcuses/snowtop/releases/tag/v0.2.2",
+    "assets": [
+      {
+        "name": "Snowtop-0.2.2.zip",
+        "browser_download_url": "https://github.com/LookForExcuses/snowtop/releases/download/v0.2.2/Snowtop-0.2.2.zip"
+      }
+    ]
+  }
+]

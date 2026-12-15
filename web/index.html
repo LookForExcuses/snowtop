@@ -99,20 +99,22 @@
 
         <div class="stage-column">
           <div class="stage-frame" id="desktop-stage-wrap">
-            <img
-              class="stage-fallback"
-              src="/hero-stage.svg"
-              alt="Рабочий стол macOS: снег копится на верхней кромке окна, справа в сугроб воткнута голубая лопатка"
-              width="760"
-              height="440"
-              fetchpriority="high"
-            >
-            <canvas
-              id="snow-stage"
-              width="760"
-              height="440"
-              aria-label="Интерактивная демонстрация Snowtop: перетаскивайте окно или чистите снег лопаткой"
-            ></canvas>
+            <div class="stage-canvas-box">
+              <img
+                class="stage-fallback"
+                src="/hero-stage.svg"
+                alt="Рабочий стол macOS: снег копится на верхней кромке окна, справа в сугроб воткнута голубая лопатка"
+                width="760"
+                height="440"
+                fetchpriority="high"
+              >
+              <canvas
+                id="snow-stage"
+                width="760"
+                height="440"
+                aria-label="Интерактивная демонстрация Snowtop: перетаскивайте окно или чистите снег лопаткой"
+              ></canvas>
+            </div>
 
             <div class="stage-overlay-bar">
               <span class="stage-hint" id="stage-status-hint">Потяните окно за заголовок или возьмите голубую лопатку</span>
@@ -183,8 +185,8 @@
               </g>
 
               <g id="seam-callout-group">
-                <line id="seam-Measure-line" x1="330" y1="74" x2="330" y2="96" class="svg-callout-stroke"/>
-                <text id="seam-measure-text" x="342" y="88" class="svg-callout-label">Сугроб растёт вверх до 10-18 pt над окном</text>
+                <line id="seam-Measure-line" x1="150" y1="74" x2="150" y2="96" class="svg-callout-stroke"/>
+                <text id="seam-measure-text" x="162" y="88" class="svg-callout-label">Сугроб растёт вверх до 10-18 pt над окном</text>
               </g>
             </svg>
             <figcaption id="seam-caption">

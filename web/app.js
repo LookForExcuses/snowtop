@@ -790,13 +790,24 @@
     listEl.hidden = true;
 
     try {
-      const res = await fetch('https://api.github.com/repos/LookForExcuses/snowtop/releases?per_page=12', {
-        headers: { Accept: 'application/vnd.github+json' }
-      });
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
+      let data = null;
+      try {
+        const res = await fetch('https://api.github.com/repos/LookForExcuses/snowtop/releases?per_page=12', {
+          headers: { Accept: 'application/vnd.github+json' }
+        });
+        if (res.ok) {
+          data = await res.json();
+        }
+      } catch (_) {}
+
+      if (!Array.isArray(data)) {
+        const fallbackRes = await fetch('/releases.json');
+        if (!fallbackRes.ok) {
+          throw new Error(`HTTP ${fallbackRes.status}`);
+        }
+        data = await fallbackRes.json();
       }
-      const data = await res.json();
+
       allReleases = Array.isArray(data) ? data : [];
       loadingBox.hidden = true;
       renderReleases();
