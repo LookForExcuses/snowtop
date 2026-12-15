@@ -12,19 +12,22 @@ var piles: [Int: [CGFloat]] = [:]
 var flakes: [Flake] = []
 var wins: [Win] = []
 var frame = 0
+let skipOwners: Set<String> = ["Window Server", "Dock", "Control Center", "Notification Center", "Snowtop", "Screenshot", "BetterDisplay", "Spotlight"]
 let myPID = ProcessInfo.processInfo.processIdentifier
 
 func refreshWindows() {
     guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return }
     var out: [Win] = []
     for w in list {
-        guard (w[kCGWindowLayer as String] as? Int) == 0,
+        let layer = (w[kCGWindowLayer as String] as? Int) ?? 99
+        let owner = (w[kCGWindowOwnerName as String] as? String) ?? ""
+        guard layer >= 0, layer <= 8, !skipOwners.contains(owner),
               (w[kCGWindowOwnerPID as String] as? Int32) != myPID,
               (w[kCGWindowAlpha as String] as? Double ?? 1) > 0.1,
               let b = w[kCGWindowBounds as String] as? [String: CGFloat],
               let id = w[kCGWindowNumber as String] as? Int else { continue }
         let r = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
-        if r.width < 120 || r.height < 60 { continue }
+        if r.width < 80 || r.height < 40 { continue }
         out.append(Win(id: id, rect: r))
     }
     wins = out
