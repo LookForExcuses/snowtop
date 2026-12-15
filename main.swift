@@ -41,6 +41,14 @@ func refreshWindows() {
     }
 }
 
+let cornerR: CGFloat = 10
+func corner(_ ix: Int, _ n: Int) -> CGFloat {
+    let d = CGFloat(min(ix, n - ix))
+    if d >= cornerR { return 0 }
+    let t = cornerR - d
+    return cornerR - (cornerR * cornerR - t * t).squareRoot()
+}
+
 func covered(_ pt: CGPoint, above idx: Int) -> Bool {
     for i in 0..<idx where wins[i].rect.contains(pt) { return true }
     return false
@@ -65,16 +73,16 @@ func step(_ bounds: CGRect) {
         for (i, w) in wins.enumerated() {
             let top = w.rect.minY
             let ix = Int(f.x - w.rect.minX)
-            guard f.x > w.rect.minX + 8, f.x < w.rect.maxX - 8, ix >= 0, var p = piles[w.id], ix < p.count else { continue }
-            let surf = top - p[ix]
+            guard f.x > w.rect.minX + 2, f.x < w.rect.maxX - 2, ix >= 0, var p = piles[w.id], ix < p.count else { continue }
+            let surf = top + corner(ix, p.count) - p[ix]
             if py <= surf && f.y >= surf {
                 if covered(CGPoint(x: f.x, y: top + 1), above: i) { continue }
                 let inc = f.r * 0.12
                 for d in -3...3 {
                     let j = ix + d
-                    if j >= 8 && j < p.count - 8 && p[j] < maxPile { p[j] = min(maxPile, p[j] + inc * (1 - CGFloat(abs(d)) / 4)) }
+                    if j >= 1 && j < p.count - 1 { let cap = maxPile * min(1, CGFloat(min(j, p.count - j)) / 24); if p[j] < cap { p[j] = min(cap, p[j] + inc * (1 - CGFloat(abs(d)) / 4)) } }
                 }
-                for j in max(9, ix - 8)..<min(p.count - 9, ix + 8) {
+                for j in max(1, ix - 8)..<max(1, min(p.count - 1, ix + 8)) {
                     let a = p[j - 1], b = p[j + 1]
                     p[j] += ((a + b) / 2 - p[j]) * 0.25
                 }
@@ -159,24 +167,39 @@ class SnowView: NSView {
     override var isFlipped: Bool { true }
     override func draw(_ dirty: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let off = CGAffineTransform(translationX: -origin.x, y: -origin.y)
         for (i, w) in wins.enumerated() {
             guard let p = piles[w.id], (p.max() ?? 0) > 0.3 else { continue }
             ctx.saveGState()
-            let clip = CGMutablePath()
-            clip.addRect(bounds)
-            for j in 0..<i { clip.addRect(wins[j].rect.applying(off)) }
-            ctx.addPath(clip); ctx.clip(using: .evenOdd)
-            let path = CGMutablePath()
-            let x0 = w.rect.minX - origin.x, base = w.rect.minY - origin.y + 1
-            path.move(to: CGPoint(x: x0, y: base))
-            var j = 0
-            while j < p.count { path.addLine(to: CGPoint(x: x0 + CGFloat(j), y: base - p[j])); j += 2 }
-            path.addLine(to: CGPoint(x: x0 + CGFloat(p.count), y: base))
-            path.closeSubpath()
             ctx.setShadow(offset: CGSize(width: 0, height: 1), blur: 3, color: NSColor(white: 0, alpha: 0.25).cgColor)
             ctx.setFillColor(NSColor(calibratedRed: 0.97, green: 0.98, blue: 1, alpha: 0.97).cgColor)
-            ctx.addPath(path); ctx.fillPath()
+            let x0 = w.rect.minX - origin.x, top = w.rect.minY - origin.y
+            let n = p.count, step = 2
+            var run: [Int] = []
+            func flush() {
+                if run.count > 1 {
+                    let up = run.map { CGPoint(x: x0 + CGFloat($0), y: top + corner($0, n) - p[$0]) }
+                    let path = CGMutablePath()
+                    path.move(to: up[0])
+                    for k in 1..<up.count {
+                        let mid = CGPoint(x: (up[k-1].x + up[k].x) / 2, y: (up[k-1].y + up[k].y) / 2)
+                        path.addQuadCurve(to: mid, control: up[k-1])
+                    }
+                    path.addLine(to: up[up.count - 1])
+                    for i in run.reversed() { path.addLine(to: CGPoint(x: x0 + CGFloat(i), y: top + corner(i, n) + 1)) }
+                    path.closeSubpath()
+                    ctx.addPath(path); ctx.fillPath()
+                }
+                run = []
+            }
+            var j = 0
+            while j < n {
+                let gx = w.rect.minX + CGFloat(j)
+                if p[j] > 0.15 && !covered(CGPoint(x: gx, y: w.rect.minY - 3), above: i) && !covered(CGPoint(x: gx, y: w.rect.minY + 1), above: i) {
+                    run.append(j)
+                } else { flush() }
+                j += step
+            }
+            flush()
             ctx.restoreGState()
         }
         ctx.setFillColor(NSColor.white.withAlphaComponent(0.9).cgColor)
