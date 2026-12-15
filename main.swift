@@ -83,14 +83,13 @@ func step(_ bounds: CGRect) {
             let surf = top + corner(ix, p.count) - p[ix]
             if py <= surf && f.y >= surf {
                 if covered(CGPoint(x: f.x, y: top + 1), above: i) { continue }
-                let inc = f.r * 0.2
-                for d in -3...3 {
+                let inc = f.r * 0.05
+                for d in -16...16 {
                     let j = ix + d
-                    if j >= 1 && j < p.count - 1 { let cap = maxPile * min(1, CGFloat(min(j, p.count - j)) / 24); if p[j] < cap { p[j] = min(cap, p[j] + inc * (1 - CGFloat(abs(d)) / 4)) } }
-                }
-                for j in max(1, ix - 8)..<max(1, min(p.count - 1, ix + 8)) {
-                    let a = p[j - 1], b = p[j + 1]
-                    p[j] += ((a + b) / 2 - p[j]) * 0.25
+                    if j >= 1 && j < p.count - 1 {
+                        let cap = maxPile * min(1, CGFloat(min(j, p.count - j)) / 24)
+                        p[j] = min(cap, p[j] + inc * exp(-CGFloat(d * d) / 72))
+                    }
                 }
                 piles[w.id] = p
                 continue outer
@@ -100,6 +99,13 @@ func step(_ bounds: CGRect) {
         alive.append(f)
     }
     flakes = alive
+    for (k, var p) in piles {
+        guard p.count > 4 else { continue }
+        var q = p
+        for j in 1..<(p.count - 1) { q[j] = p[j] * 0.9 + (p[j - 1] + p[j + 1]) * 0.05 }
+        q[0] = 0; q[p.count - 1] = 0
+        piles[k] = q
+    }
 }
 
 
@@ -179,7 +185,7 @@ class SnowView: NSView {
             ctx.setShadow(offset: CGSize(width: 0, height: 1), blur: 3, color: NSColor(white: 0, alpha: 0.25).cgColor)
             ctx.setFillColor(NSColor(calibratedRed: 0.97, green: 0.98, blue: 1, alpha: 0.97).cgColor)
             let x0 = w.rect.minX - origin.x, top = w.rect.minY - origin.y
-            let n = p.count, step = 2
+            let n = p.count, step = 3
             var run: [Int] = []
             func flush() {
                 if run.count > 1 {
@@ -191,7 +197,7 @@ class SnowView: NSView {
                         path.addQuadCurve(to: mid, control: up[k-1])
                     }
                     path.addLine(to: up[up.count - 1])
-                    for i in run.reversed() { path.addLine(to: CGPoint(x: x0 + CGFloat(i), y: top + corner(i, n) + 1)) }
+                    for i in run.reversed() { path.addLine(to: CGPoint(x: x0 + CGFloat(i), y: top + corner(i, n) + 3)) }
                     path.closeSubpath()
                     ctx.addPath(path); ctx.fillPath()
                 }
