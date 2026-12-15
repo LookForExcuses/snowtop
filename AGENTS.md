@@ -22,3 +22,6 @@ pkill -x snowtop; rm -rf /Applications/Snowtop.app ~/Applications/Snowtop.app
 - Windows are read via `CGWindowListCopyWindowInfo` (no permissions needed).
 - Release: push tag `vX.Y.Z`; CI publishes `Snowtop-X.Y.Z.zip`. Version comes from the tag, injected in Info.plist.
 - Updater (`Updater` enum) compares the latest GitHub release tag with `CFBundleShortVersionString`.
+
+## Accessibility
+Optional: Accessibility permission lets Snowtop find tabs/toolbars/buttons dynamically (AXUIElement tree, polled every 1.5s, `AXPoller` in main.swift). The user must grant it manually in System Settings; it cannot be granted by script.

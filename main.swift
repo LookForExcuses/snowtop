@@ -4,8 +4,12 @@ import ServiceManagement
 let repo = "LookForExcuses/snowtop"
 let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.0.0"
 
-struct Flake { var x: CGFloat; var y: CGFloat; var r: CGFloat; var vy: CGFloat; var ph: CGFloat; var sw: CGFloat }
-struct Win { var id: Int; var rect: CGRect }
+struct Flake { var x: CGFloat; var y: CGFloat; var r: CGFloat; var vy: CGFloat; var ph: CGFloat; var sw: CGFloat; var target: Int? = nil }
+struct Win { var id: Int; var rect: CGRect; var pid: Int32 = 0; var real: CGRect = .zero; var ledge = false; var zi = 0 }
+struct Ledge { var id: Int; var dx: CGFloat; var dy: CGFloat; var w: CGFloat }
+var axLedges: [Int: [Ledge]] = [:]
+var axSnapshot: [(id: Int, pid: Int32, real: CGRect)] = []
+let axLock = NSLock()
 
 let maxPile: CGFloat = 10
 var piles: [Int: [CGFloat]] = [:]
@@ -34,7 +38,17 @@ func refreshWindows() {
         let lim = menuBarH + maxPile + 2
         if r.minY < lim { r.size.height -= lim - r.minY; r.origin.y = lim }
         if r.width < 80 || r.height < 40 { continue }
-        out.append(Win(id: id, rect: r))
+        out.append(Win(id: id, rect: r, pid: (w[kCGWindowOwnerPID as String] as? Int32) ?? 0, real: CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0), ledge: false, zi: out.count))
+    }
+    axLock.lock(); axSnapshot = out.map { ($0.id, $0.pid, $0.real) }; axLock.unlock()
+    if axTrusted {
+        for w in out {
+            for l in axLedges[w.id] ?? [] {
+                let r = CGRect(x: w.real.minX + l.dx, y: w.real.minY + l.dy, width: l.w, height: 6)
+                if r.minY < w.rect.minY { continue }
+                out.append(Win(id: l.id, rect: r, pid: w.pid, real: r, ledge: true, zi: w.zi))
+            }
+        }
     }
     wins = out
     let ids = Set(out.map { $0.id })
@@ -73,7 +87,8 @@ func updateBlockers(_ list: [[String: Any]]) {
 }
 
 let cornerR: CGFloat = 10
-func corner(_ ix: Int, _ n: Int) -> CGFloat {
+func corner(_ ix: Int, _ n: Int, _ led: Bool = false) -> CGFloat {
+    if led { return 0 }
     let d = CGFloat(min(ix, n - ix))
     if d >= cornerR { return 0 }
     let t = cornerR - d
@@ -85,6 +100,19 @@ func covered(_ pt: CGPoint, above idx: Int) -> Bool {
     return false
 }
 
+func deposit(_ w: Win, _ ix: Int, _ r: CGFloat, _ p: inout [CGFloat]) {
+    let inc = r * 0.35
+    let edge = max(3, min(24, CGFloat(p.count) / 3))
+    let top = maxPile * (w.ledge ? 0.45 : 1)
+    for d in -16...16 {
+        let j = ix + d
+        if j >= 1 && j < p.count - 1 {
+            let cap = top * drift(j, w.id) * min(1, CGFloat(min(j, p.count - j)) / edge)
+            if p[j] < cap { p[j] = min(cap, p[j] + inc * exp(-CGFloat(d * d) / (w.ledge ? 18 : 72))) }
+        }
+    }
+}
+
 func step(_ bounds: CGRect) {
     frame += 1
     if flakes.count < 260 && Int.random(in: 0..<2) == 0 {
@@ -92,11 +120,22 @@ func step(_ bounds: CGRect) {
         flakes.append(Flake(x: CGFloat.random(in: bounds.minX...bounds.maxX), y: bounds.minY - 5, r: r,
                             vy: 0.6 + r * 0.35, ph: .random(in: 0...6.28), sw: .random(in: 0.2...0.7)))
     }
-    for w in wins.prefix(8) where CGFloat.random(in: 0..<1) < 0.5 * min(1, w.rect.width / 1500) {
+    for w in wins.prefix(8) where !w.ledge && CGFloat.random(in: 0..<1) < 0.5 * min(1, w.rect.width / 1500) {
         let pt = CGPoint(x: CGFloat.random(in: (w.rect.minX + 2)...(w.rect.maxX - 2)), y: w.rect.minY - CGFloat.random(in: 12...90))
-        if pt.y >= bounds.minY && !wins.contains(where: { $0.rect.contains(pt) }) {
+        if pt.y >= bounds.minY && !wins.contains(where: { !$0.ledge && $0.rect.contains(pt) }) {
             let r = CGFloat.random(in: 1.2...3.6)
             flakes.append(Flake(x: pt.x, y: pt.y, r: r, vy: 0.6 + r * 0.35, ph: .random(in: 0...6.28), sw: .random(in: 0.2...0.7)))
+        }
+    }
+    var ledgeByID: [Int: Win] = [:]
+    for w in wins where w.ledge {
+        ledgeByID[w.id] = w
+        if CGFloat.random(in: 0..<1) < 1.5 * min(1, w.rect.width / 1500), w.rect.width > 6 {
+            let pt = CGPoint(x: CGFloat.random(in: (w.rect.minX + 2)...(w.rect.maxX - 2)), y: w.rect.minY - CGFloat.random(in: 6...34))
+            if !covered(pt, above: w.zi) {
+                let r = CGFloat.random(in: 1.0...2.4)
+                flakes.append(Flake(x: pt.x, y: pt.y, r: r, vy: 0.6 + r * 0.3, ph: .random(in: 0...6.28), sw: .random(in: 0.1...0.4), target: w.id))
+            }
         }
     }
     var alive: [Flake] = []
@@ -107,21 +146,27 @@ func step(_ bounds: CGRect) {
         f.x += sin(f.ph) * f.sw
         f.y += f.vy
         if f.y > bounds.maxY + 5 { continue }
-        for (i, w) in wins.enumerated() {
+        if let t = f.target {
+            guard let w = ledgeByID[t], f.x > w.rect.minX + 1, f.x < w.rect.maxX - 1, var p = piles[t] else { continue }
+            let ix = Int(f.x - w.rect.minX)
+            guard ix >= 0, ix < p.count else { continue }
+            let surf = w.rect.minY - p[ix]
+            if py <= surf && f.y >= surf {
+                deposit(w, ix, f.r, &p); piles[t] = p
+                continue outer
+            }
+            if f.y > w.rect.minY + 6 { continue }
+            alive.append(f)
+            continue
+        }
+        for w in wins where !w.ledge {
             let top = w.rect.minY
             let ix = Int(f.x - w.rect.minX)
             guard f.x > w.rect.minX + 2, f.x < w.rect.maxX - 2, ix >= 0, var p = piles[w.id], ix < p.count else { continue }
             let surf = top + corner(ix, p.count) - p[ix]
             if py <= surf && f.y >= surf {
-                if covered(CGPoint(x: f.x, y: top + 1), above: i) { continue }
-                let inc = f.r * 0.35
-                for d in -16...16 {
-                    let j = ix + d
-                    if j >= 1 && j < p.count - 1 {
-                        let cap = maxPile * drift(j, w.id) * min(1, CGFloat(min(j, p.count - j)) / 24)
-                        if p[j] < cap { p[j] = min(cap, p[j] + inc * exp(-CGFloat(d * d) / 72)) }
-                    }
-                }
+                if covered(CGPoint(x: f.x, y: top + 1), above: w.zi) { continue }
+                deposit(w, ix, f.r, &p)
                 piles[w.id] = p
                 continue outer
             }
@@ -205,6 +250,76 @@ enum Updater {
     }
 }
 
+
+// MARK: - Accessibility ledges
+var axTrusted = false
+enum AXPoller {
+    static let ledgeRoles: Set<String> = ["AXRadioButton", "AXTextField", "AXSearchField", "AXComboBox", "AXButton", "AXPopUpButton", "AXMenuButton", "AXTabGroup", "AXCheckBox", "AXSegmentedControl"]
+    static func attr(_ e: AXUIElement, _ n: String) -> CFTypeRef? {
+        var v: CFTypeRef?
+        return AXUIElementCopyAttributeValue(e, n as CFString, &v) == .success ? v : nil
+    }
+    static func frame(_ e: AXUIElement) -> CGRect? {
+        guard let pv = attr(e, kAXPositionAttribute), let sv = attr(e, kAXSizeAttribute) else { return nil }
+        var p = CGPoint.zero, s = CGSize.zero
+        guard AXValueGetValue(pv as! AXValue, .cgPoint, &p), AXValueGetValue(sv as! AXValue, .cgSize, &s) else { return nil }
+        return CGRect(origin: p, size: s)
+    }
+    static func walk(_ e: AXUIElement, _ depth: Int, _ real: CGRect, _ out: inout [CGRect], _ budget: inout Int) {
+        budget -= 1
+        if budget <= 0 || out.count >= 90 { return }
+        let role = attr(e, kAXRoleAttribute) as? String ?? ""
+        if role == "AXWebArea" { return }
+        if let f = frame(e) {
+            if f.height > 0 && f.minY > real.minY + 190 { return }
+            if ledgeRoles.contains(role), f.minY >= real.minY + 6, f.minY <= real.minY + 170, f.width >= 24, f.width <= real.width * 0.8, f.height >= 16,
+               f.minX >= real.minX, f.maxX <= real.maxX {
+                let dup = out.contains { abs($0.minY - f.minY) < 3 && min($0.maxX, f.maxX) - max($0.minX, f.minX) > f.width * 0.5 }
+                if !dup { out.append(f) }
+            }
+        }
+        if depth >= 9 { return }
+        guard let kids = attr(e, kAXChildrenAttribute) as? [AXUIElement] else { return }
+        for k in kids { walk(k, depth + 1, real, &out, &budget) }
+    }
+    static func poll() {
+        axTrusted = AXIsProcessTrusted()
+        guard axTrusted else { return }
+        axLock.lock(); let snap = axSnapshot; axLock.unlock()
+        var results: [Int: [Ledge]] = [:]
+        let started = Date()
+        for pid in Set(snap.prefix(8).map { $0.pid }) {
+            if Date().timeIntervalSince(started) > 0.8 { break }
+            let app = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(app, 0.25)
+            _ = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+            guard let axWins = attr(app, kAXWindowsAttribute) as? [AXUIElement] else { continue }
+            for aw in axWins {
+                guard let f = frame(aw), let cg = snap.first(where: { $0.pid == pid && abs($0.real.minX - f.minX) < 4 && abs($0.real.minY - f.minY) < 4 && abs($0.real.width - f.width) < 4 }) else { continue }
+                var found: [CGRect] = []
+                var budget = 700
+                walk(aw, 0, cg.real, &found, &budget)
+                results[cg.id] = found.map { r in
+                    let dx = r.minX - cg.real.minX, dy = r.minY - cg.real.minY
+                    let key = Int(dx / 3) &* 7919 &+ Int(dy / 3) &* 104729 &+ Int(r.width / 3) &* 31 &+ cg.id &* 1000003
+                    return Ledge(id: -abs(key) - 1, dx: dx, dy: dy, w: r.width)
+                }
+            }
+        }
+        DispatchQueue.main.async { axLedges = results }
+    }
+    static func start() {
+        if !AXIsProcessTrusted() {
+            _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+        }
+        axTrusted = AXIsProcessTrusted()
+        let q = DispatchQueue(label: "snowtop.ax", qos: .utility)
+        Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { _ in q.async { poll() } }
+    }
+    static func openSettings() {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+    }
+}
 
 // MARK: - Shovel
 let primaryHeight = { NSScreen.screens.first?.frame.height ?? 0 }
@@ -298,7 +413,7 @@ final class Shovel {
             guard let p = piles[w.id], ix >= 4, ix < p.count - 4 else { continue }
             let top = w.rect.minY
             if t.y > top - maxPile - 30 && t.y < top + 24 {
-                let surf = top + corner(ix, p.count) - p[ix]
+                let surf = top + corner(ix, p.count, w.ledge) - p[ix]
                 attachedID = w.id
                 attachDX = t.x - w.rect.minX
                 attachDY = min(max(t.y, surf + 4), top + 10) - top
@@ -368,7 +483,7 @@ class SnowView: NSView {
             var run: [Int] = []
             func flush() {
                 if run.count > 1 {
-                    let up = run.map { CGPoint(x: x0 + CGFloat($0), y: top + corner($0, n) - p[$0]) }
+                    let up = run.map { CGPoint(x: x0 + CGFloat($0), y: top + corner($0, n, w.ledge) - p[$0]) }
                     let path = CGMutablePath()
                     path.move(to: up[0])
                     for k in 1..<up.count {
@@ -376,7 +491,7 @@ class SnowView: NSView {
                         path.addQuadCurve(to: mid, control: up[k-1])
                     }
                     path.addLine(to: up[up.count - 1])
-                    for i in run.reversed() { path.addLine(to: CGPoint(x: x0 + CGFloat(i), y: top + corner(i, n) + 3)) }
+                    for i in run.reversed() { path.addLine(to: CGPoint(x: x0 + CGFloat(i), y: top + corner(i, n, w.ledge) + 3)) }
                     path.closeSubpath()
                     ctx.addPath(path); ctx.fillPath()
                 }
@@ -385,7 +500,7 @@ class SnowView: NSView {
             var j = 0
             while j < n {
                 let gx = w.rect.minX + CGFloat(j)
-                if p[j] > 0.15 && !covered(CGPoint(x: gx, y: w.rect.minY - 3), above: i) && !covered(CGPoint(x: gx, y: w.rect.minY + 1), above: i) {
+                if p[j] > 0.15 && !covered(CGPoint(x: gx, y: w.rect.minY - 3), above: w.zi) && !covered(CGPoint(x: gx, y: w.rect.minY + 1), above: w.zi) {
                     run.append(j)
                 } else { flush() }
                 j += step
@@ -410,9 +525,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         setupOverlays()
         shovel = Shovel()
+        AXPoller.start()
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.title = "❄️"
         let m = NSMenu()
+        m.addItem(withTitle: "Привязка к вкладкам и панелям (доступ)…", action: #selector(axSettings), keyEquivalent: "").target = self
         m.addItem(withTitle: "Вернуть лопату", action: #selector(resetShovel), keyEquivalent: "s").target = self
         m.addItem(withTitle: "Стереть снег", action: #selector(clear), keyEquivalent: "c").target = self
         loginItem = m.addItem(withTitle: "Запускать при входе", action: #selector(toggleLogin), keyEquivalent: "")
@@ -461,6 +578,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             overlays.forEach { $0.1.needsDisplay = true; $0.1.displayIfNeeded() }
         }
     }
+    @objc func axSettings() { AXPoller.openSettings() }
     @objc func resetShovel() { shovel.reset() }
     @objc func clear() { for k in piles.keys { piles[k] = [CGFloat](repeating: 0, count: piles[k]!.count) } }
     @objc func manualUpdate() { Updater.check(silent: false) }

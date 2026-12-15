@@ -9,6 +9,6 @@ swiftc -O -target x86_64-apple-macos13.0 main.swift -o dist/snowtop-x86_64
 lipo -create dist/snowtop-arm64 dist/snowtop-x86_64 -output dist/Snowtop.app/Contents/MacOS/snowtop
 rm dist/snowtop-arm64 dist/snowtop-x86_64
 sed "s/__VERSION__/$VER/g" Info.plist > dist/Snowtop.app/Contents/Info.plist
-codesign --force --deep --sign - dist/Snowtop.app
+codesign --force --deep --sign - -r="designated => identifier \"dev.lookforexcuses.snowtop\"" dist/Snowtop.app
 (cd dist && ditto -c -k --keepParent Snowtop.app "Snowtop-$VER.zip")
 echo "built dist/Snowtop-$VER.zip"

@@ -27,6 +27,12 @@ Menu bar icon ❄️:
 
 Updates are also checked automatically once a day against GitHub Releases. Re-running `install.sh` also updates.
 
+## Snow on tabs, toolbars and buttons
+
+Grant Snowtop access in System Settings → Privacy & Security → Accessibility (menu ❄️ → «Привязка к вкладкам и панелям»).
+Snowtop then reads each app's UI tree and lets snow settle on the top edges of tabs, address bars and buttons in any app, with no per-app setup. Without access it only uses window top edges.
+The access survives updates because the app is signed with a stable designated requirement.
+
 ## Build from source
 
 ```sh
