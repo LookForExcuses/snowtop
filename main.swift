@@ -61,12 +61,13 @@ func updateBlockers(_ list: [[String: Any]]) {
     var out: [CGRect] = []
     for w in list where (w[kCGWindowOwnerName as String] as? String) == "MyNotch" {
         if let b = w[kCGWindowBounds as String] as? [String: CGFloat] {
-            out.append(CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0).insetBy(dx: -6, dy: 0))
+            let r = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
+            if r.height > 60 { out.append(r.insetBy(dx: -6, dy: 0)) }
         }
     }
     if let sc = NSScreen.screens.first, sc.safeAreaInsets.top > 0,
        let l = sc.auxiliaryTopLeftArea, let r = sc.auxiliaryTopRightArea {
-        out.append(CGRect(x: l.maxX - 4, y: 0, width: r.minX - l.maxX + 8, height: sc.safeAreaInsets.top + 6))
+        out.append(CGRect(x: l.maxX - 4, y: 0, width: r.minX - l.maxX + 8, height: sc.safeAreaInsets.top))
     }
     blockers = out
 }
