@@ -56,11 +56,17 @@ func covered(_ pt: CGPoint, above idx: Int) -> Bool {
 
 func step(_ bounds: CGRect) {
     frame += 1
-    if frame % 2 == 0 { refreshWindows() }
     if flakes.count < 260 && Int.random(in: 0..<2) == 0 {
         let r = CGFloat.random(in: 1.2...3.6)
         flakes.append(Flake(x: CGFloat.random(in: bounds.minX...bounds.maxX), y: bounds.minY - 5, r: r,
                             vy: 0.6 + r * 0.35, ph: .random(in: 0...6.28), sw: .random(in: 0.2...0.7)))
+    }
+    if let w = wins.randomElement(), Int.random(in: 0..<3) == 0 {
+        let pt = CGPoint(x: CGFloat.random(in: (w.rect.minX + 2)...(w.rect.maxX - 2)), y: w.rect.minY - CGFloat.random(in: 15...140))
+        if pt.y >= bounds.minY && !wins.contains(where: { $0.rect.contains(pt) }) {
+            let r = CGFloat.random(in: 1.2...3.6)
+            flakes.append(Flake(x: pt.x, y: pt.y, r: r, vy: 0.6 + r * 0.35, ph: .random(in: 0...6.28), sw: .random(in: 0.2...0.7)))
+        }
     }
     var alive: [Flake] = []
     alive.reserveCapacity(flakes.count)
@@ -77,7 +83,7 @@ func step(_ bounds: CGRect) {
             let surf = top + corner(ix, p.count) - p[ix]
             if py <= surf && f.y >= surf {
                 if covered(CGPoint(x: f.x, y: top + 1), above: i) { continue }
-                let inc = f.r * 0.12
+                let inc = f.r * 0.2
                 for d in -3...3 {
                     let j = ix + d
                     if j >= 1 && j < p.count - 1 { let cap = maxPile * min(1, CGFloat(min(j, p.count - j)) / 24); if p[j] < cap { p[j] = min(cap, p[j] + inc * (1 - CGFloat(abs(d)) / 4)) } }
@@ -231,7 +237,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         refreshWindows()
         Updater.check(silent: true)
         Timer.scheduledTimer(withTimeInterval: 86400, repeats: true) { _ in Updater.check(silent: true) }
-        Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { _ in self.tick() }
+        let t = Timer(timeInterval: 1.0 / 120, repeats: true) { _ in self.tick() }
+        RunLoop.main.add(t, forMode: .common)
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in self.setupOverlays() }
     }
     func setupOverlays() {
@@ -250,11 +257,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             overlays.append((w, v))
         }
     }
+    var tickN = 0
     func tick() {
         guard let first = overlays.first else { return }
-        let all = overlays.map { CGRect(origin: $0.1.origin, size: $0.1.bounds.size) }
-        step(all.reduce(first.1.bounds.offsetBy(dx: first.1.origin.x, dy: first.1.origin.y)) { $0.union($1) })
-        overlays.forEach { $0.1.needsDisplay = true }
+        let prev = wins.map { $0.rect }
+        refreshWindows()
+        let moved = prev != wins.map { $0.rect }
+        tickN += 1
+        if tickN % 2 == 0 {
+            let all = overlays.map { CGRect(origin: $0.1.origin, size: $0.1.bounds.size) }
+            step(all.reduce(first.1.bounds.offsetBy(dx: first.1.origin.x, dy: first.1.origin.y)) { $0.union($1) })
+            overlays.forEach { $0.1.needsDisplay = true }
+        } else if moved {
+            overlays.forEach { $0.1.needsDisplay = true; $0.1.displayIfNeeded() }
+        }
     }
     @objc func clear() { for k in piles.keys { piles[k] = [CGFloat](repeating: 0, count: piles[k]!.count) } }
     @objc func manualUpdate() { Updater.check(silent: false) }
