@@ -5,6 +5,7 @@
 <key>CFBundleDisplayName</key><string>Snowtop</string>
 <key>CFBundleIdentifier</key><string>dev.lookforexcuses.snowtop</string>
 <key>CFBundleExecutable</key><string>snowtop</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>__VERSION__</string>
 <key>CFBundleVersion</key><string>__VERSION__</string>

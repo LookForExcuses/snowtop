@@ -1,13 +1,14 @@
 import Cocoa
+import SwiftUI
 import ServiceManagement
 
 let repo = "LookForExcuses/snowtop"
-let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.0.0"
+let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
 
 struct Flake { var x: CGFloat; var y: CGFloat; var r: CGFloat; var vy: CGFloat; var ph: CGFloat; var sw: CGFloat }
 struct Win { var id: Int; var rect: CGRect; var pid: Int32 = 0; var real: CGRect = .zero; var excluded = false; var zi = 0 }
 
-let maxPile: CGFloat = 10
+var maxPile: CGFloat { CGFloat(SnowPreferences.shared.maxDrift) }
 var piles: [Int: [CGFloat]] = [:]
 var flakes: [Flake] = []
 var wins: [Win] = []
@@ -33,7 +34,6 @@ func refreshWindows() {
               let id = w[kCGWindowNumber as String] as? Int else { continue }
         let realRect = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
         if realRect.width < 80 || realRect.height < 40 { continue }
-        // Ignore desktop-sized background helper windows at negative layers or above screen
         if realRect.maxY <= menuBarH + 4 { continue }
         let isExcl = ExclusionStore.shared.isExcluded(bundleID: bundleIDForPID(pid), ownerName: owner)
         var r = realRect
@@ -85,9 +85,10 @@ func updateBlockers(_ list: [[String: Any]]) {
 
 func covered(_ pt: CGPoint, above idx: Int) -> Bool {
     let limit = min(idx, wins.count)
+    let padBase = maxPile + 6
     for i in 0..<limit {
         let w = wins[i]
-        let topPad: CGFloat = w.excluded ? (maxPile + 6) : 0
+        let topPad: CGFloat = w.excluded ? padBase : 0
         let r = CGRect(x: w.real.minX, y: w.real.minY - topPad, width: w.real.width, height: w.real.height + topPad)
         if r.contains(pt) { return true }
     }
@@ -106,23 +107,32 @@ func isFlakeOverExcludedFrontWindow(_ pt: CGPoint) -> Bool {
 func deposit(_ w: Win, _ ix: Int, _ r: CGFloat, _ p: inout [CGFloat]) {
     let inc = r * 0.35
     let edge = max(4, min(24, CGFloat(p.count) / 3))
+    let capMax = maxPile
     for d in -16...16 {
         let j = ix + d
         if j >= 1 && j < p.count - 1 {
-            let cap = maxPile * drift(j, w.id) * min(1, CGFloat(min(j, p.count - j)) / edge)
+            let cap = capMax * drift(j, w.id) * min(1, CGFloat(min(j, p.count - j)) / edge)
             if p[j] < cap { p[j] = min(cap, p[j] + inc * exp(-CGFloat(d * d) / 72)) }
         }
     }
 }
 
 func step(_ bounds: CGRect) {
+    let prefs = SnowPreferences.shared
+    guard prefs.isEnabled else { return }
     frame += 1
-    if flakes.count < 260 && Int.random(in: 0..<2) == 0 {
+    let limit = Int(prefs.flakeLimit)
+    let wind = CGFloat(prefs.wind)
+    let spawnChance = limit > 300 ? 1 : 2
+
+    if flakes.count < limit && Int.random(in: 0..<spawnChance) == 0 {
         let r = CGFloat.random(in: 1.2...3.6)
-        flakes.append(Flake(x: CGFloat.random(in: bounds.minX...bounds.maxX), y: bounds.minY - 5, r: r,
+        let padX: CGFloat = abs(wind) * 180
+        flakes.append(Flake(x: CGFloat.random(in: (bounds.minX - padX)...(bounds.maxX + padX)), y: bounds.minY - 5, r: r,
                             vy: 0.6 + r * 0.35, ph: .random(in: 0...6.28), sw: .random(in: 0.2...0.7)))
     }
-    for w in wins.prefix(8) where !w.excluded && CGFloat.random(in: 0..<1) < 0.5 * min(1, w.rect.width / 1500) {
+    let winRate = 0.5 * (CGFloat(limit) / 260.0)
+    for w in wins.prefix(8) where !w.excluded && CGFloat.random(in: 0..<1) < winRate * min(1, w.rect.width / 1500) {
         let spawnMinY = max(bounds.minY - 4, w.rect.minY - 85)
         let spawnMaxY = w.rect.minY - 10
         guard spawnMinY < spawnMaxY else { continue }
@@ -137,7 +147,7 @@ func step(_ bounds: CGRect) {
     outer: for var f in flakes {
         let py = f.y
         f.ph += 0.03
-        f.x += sin(f.ph) * f.sw
+        f.x += sin(f.ph) * f.sw + wind
         f.y += f.vy
         if f.y > bounds.maxY + 5 { continue }
         for w in wins {
@@ -163,10 +173,14 @@ func step(_ bounds: CGRect) {
         alive.append(f)
     }
     flakes = alive
+    let capMax = maxPile
     for (k, p) in piles {
         guard p.count > 4 else { continue }
         var q = p
-        for j in 1..<(p.count - 1) { q[j] = p[j] * 0.9 + (p[j - 1] + p[j + 1]) * 0.05 }
+        for j in 1..<(p.count - 1) {
+            let smoothed = p[j] * 0.9 + (p[j - 1] + p[j + 1]) * 0.05
+            q[j] = smoothed > capMax * 1.35 ? smoothed * 0.985 : smoothed
+        }
         q[0] = 0; q[p.count - 1] = 0
         piles[k] = q
     }
@@ -199,7 +213,7 @@ enum Updater {
                 }
                 let ver = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
                 guard newer(ver, than: appVersion) else {
-                    if !silent { _ = alert("Snowtop", "У вас последняя версия (\(appVersion)).") }
+                    if !silent { _ = alert("Snowtop", "У вас установлена актуальная версия (\(appVersion)).") }
                     return
                 }
                 let assets = j["assets"] as? [[String: Any]] ?? []
@@ -255,7 +269,7 @@ final class ShovelView: NSView {
         ctx.setStrokeColor(NSColor(calibratedRed: 0.62, green: 0.42, blue: 0.22, alpha: 1).cgColor)
         ctx.setLineWidth(4); ctx.setLineCap(.round)
         ctx.move(to: CGPoint(x: 0, y: 20)); ctx.addLine(to: CGPoint(x: 0, y: 86)); ctx.strokePath()
-        ctx.setStrokeColor(NSColor(calibratedWhite: 0.2, alpha: 1).cgColor)
+        ctx.setStrokeColor(NSColor(calibratedWhite: 0.22, alpha: 1).cgColor)
         ctx.setLineWidth(3.5)
         ctx.addPath(CGPath(roundedRect: CGRect(x: -8, y: 80, width: 16, height: 14), cornerWidth: 6, cornerHeight: 6, transform: nil)); ctx.strokePath()
         let blade = CGMutablePath()
@@ -342,6 +356,11 @@ final class Shovel {
         }
     }
     func update() {
+        let prefs = SnowPreferences.shared
+        guard prefs.showShovel && prefs.isEnabled else {
+            if window.isVisible { window.orderOut(nil) }
+            return
+        }
         if attachedID == nil && !dragging && !free,
            let w = wins.first(where: { !$0.excluded && $0.rect.width > 300 && !covered(CGPoint(x: $0.rect.minX + $0.rect.width * 0.62, y: $0.rect.minY + 1), above: $0.zi) }) {
             attachedID = w.id
@@ -367,7 +386,7 @@ final class Shovel {
                 }
             }
             place(tip: CGPoint(x: w.rect.minX + attachDX, y: w.rect.minY + attachDY))
-        } else if dragging && !window.isVisible {
+        } else if (dragging || free) && !window.isVisible {
             window.orderFrontRegardless()
         }
         guard dragging else { return }
@@ -393,7 +412,8 @@ class SnowView: NSView {
     var origin = CGPoint.zero
     override var isFlipped: Bool { true }
     override func draw(_ dirty: NSRect) {
-        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        guard SnowPreferences.shared.isEnabled,
+              let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.clip(to: CGRect(x: 0, y: menuBarH, width: bounds.width, height: max(0, bounds.height - menuBarH)))
         if !blockers.isEmpty {
             let cp = CGMutablePath(); cp.addRect(bounds)
@@ -464,27 +484,14 @@ class SnowView: NSView {
 class AppDelegate: NSObject, NSApplicationDelegate {
     var overlays: [(NSWindow, SnowView)] = []
     var item: NSStatusItem!
-    var loginItem: NSMenuItem!
     var shovel: Shovel!
+    var popover: NSPopover!
+    let popoverVM = PopoverViewModel()
+
     func applicationDidFinishLaunching(_ n: Notification) {
         setupOverlays()
         shovel = Shovel()
-        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.title = "❄️"
-        let m = NSMenu()
-        m.addItem(withTitle: "Вернуть лопату", action: #selector(resetShovel), keyEquivalent: "s").target = self
-        m.addItem(withTitle: "Стереть снег", action: #selector(clear), keyEquivalent: "c").target = self
-        m.addItem(.separator())
-        m.addItem(withTitle: "Настройки и исключения…", action: #selector(openSettings), keyEquivalent: ",").target = self
-        m.addItem(withTitle: "Отправить баг-репорт…", action: #selector(openBugReport), keyEquivalent: "b").target = self
-        m.addItem(.separator())
-        loginItem = m.addItem(withTitle: "Запускать при входе", action: #selector(toggleLogin), keyEquivalent: "")
-        loginItem.target = self
-        loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        m.addItem(withTitle: "Проверить обновления (v\(appVersion))", action: #selector(manualUpdate), keyEquivalent: "u").target = self
-        m.addItem(.separator())
-        m.addItem(withTitle: "Выйти", action: #selector(quit), keyEquivalent: "q").target = self
-        item.menu = m
+        setupStatusItemAndPopover()
         refreshWindows()
         Updater.check(silent: true)
         Timer.scheduledTimer(withTimeInterval: 86400, repeats: true) { _ in Updater.check(silent: true) }
@@ -492,6 +499,64 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         RunLoop.main.add(t, forMode: .common)
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in self.setupOverlays() }
     }
+
+    func setupStatusItemAndPopover() {
+        popoverVM.onClearSnow = { [weak self] in self?.clear() }
+        popoverVM.onResetShovel = { [weak self] in self?.resetShovel() }
+        popoverVM.onHidePopover = { [weak self] in self?.popover.performClose(nil) }
+        popoverVM.onShowPopover = { [weak self] in self?.showPopover() }
+
+        popover = NSPopover()
+        popover.contentSize = NSSize(width: 348, height: 452)
+        popover.behavior = .transient
+        popover.animates = true
+        popover.contentViewController = NSHostingController(rootView: SnowtopPopoverView(vm: popoverVM))
+
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let btn = item.button {
+            if let img = NSImage(systemSymbolName: "snowflake", accessibilityDescription: "Snowtop") {
+                let cfg = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+                let sym = img.withSymbolConfiguration(cfg) ?? img
+                sym.isTemplate = true
+                btn.image = sym
+            } else {
+                btn.title = "❄"
+            }
+            btn.target = self
+            btn.action = #selector(statusBarClicked(_:))
+            btn.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
+    }
+
+    @objc func statusBarClicked(_ sender: NSStatusBarButton) {
+        if let event = NSApp.currentEvent, event.type == .rightMouseUp {
+            let menu = NSMenu()
+            let pauseTitle = SnowPreferences.shared.isEnabled ? "Пауза снегопада" : "Включить снегопад"
+            menu.addItem(withTitle: pauseTitle, action: #selector(toggleSnow), keyEquivalent: "").target = self
+            menu.addItem(withTitle: "Стереть сугробы", action: #selector(clear), keyEquivalent: "").target = self
+            menu.addItem(withTitle: "Вернуть лопатку", action: #selector(resetShovel), keyEquivalent: "").target = self
+            menu.addItem(.separator())
+            menu.addItem(withTitle: "Выйти из Snowtop", action: #selector(quit), keyEquivalent: "q").target = self
+            item.menu = menu
+            item.button?.performClick(nil)
+            item.menu = nil
+            return
+        }
+        if popover.isShown {
+            popover.performClose(sender)
+        } else {
+            showPopover()
+        }
+    }
+
+    func showPopover() {
+        guard let btn = item.button else { return }
+        popoverVM.refreshApps()
+        NSApp.activate(ignoringOtherApps: true)
+        popover.show(relativeTo: btn.bounds, of: btn, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.makeKey()
+    }
+
     func setupOverlays() {
         overlays.forEach { $0.0.orderOut(nil) }
         overlays = []
@@ -508,6 +573,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             overlays.append((w, v))
         }
     }
+
     var tickN = 0
     func tick() {
         guard let first = overlays.first else { return }
@@ -524,17 +590,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             overlays.forEach { $0.1.needsDisplay = true; $0.1.displayIfNeeded() }
         }
     }
-    @objc func openSettings() { SettingsWindowController.shared.show() }
-    @objc func openBugReport() { BugReportWindowController.shared.show() }
+
+    @objc func toggleSnow() {
+        SnowPreferences.shared.isEnabled.toggle()
+        overlays.forEach { $0.1.needsDisplay = true }
+    }
     @objc func resetShovel() { shovel.reset() }
-    @objc func clear() { for k in piles.keys { piles[k] = [CGFloat](repeating: 0, count: piles[k]!.count) } }
-    @objc func manualUpdate() { Updater.check(silent: false) }
-    @objc func toggleLogin() {
-        do {
-            if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
-            else { try SMAppService.mainApp.register() }
-        } catch { NSLog("login item: \(error)") }
-        loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+    @objc func clear() {
+        for k in piles.keys { piles[k] = [CGFloat](repeating: 0, count: piles[k]!.count) }
+        overlays.forEach { $0.1.needsDisplay = true }
     }
     @objc func quit() { NSApp.terminate(nil) }
 }

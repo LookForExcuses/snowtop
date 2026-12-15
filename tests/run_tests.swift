@@ -82,9 +82,23 @@ struct TestRunner {
         )
         let md = diag.formatMarkdown(comment: "Проверка", hasScreenshotInClipboard: true)
         expect(md.contains("com.tdesktop.Telegram"), "bundleID included")
-        expect(md.contains("⌘V"), "clipboard hint included")
+        expect(md.contains("Cmd+V"), "clipboard hint included")
         let url = diag.makeGitHubIssueURL(repo: "LookForExcuses/snowtop", comment: "Баг", hasScreenshotInClipboard: false)
         expect(url != nil && url!.absoluteString.contains("labels=app-compat"), "GitHub issue URL valid")
+
+        // 5. SnowPreferences clamping & persistence
+        let prefs = SnowPreferences(defaults: defaults)
+        expect(prefs.isEnabled && prefs.showShovel, "defaults enabled")
+        prefs.flakeLimit = 9999
+        expect(prefs.flakeLimit == 480, "flakeLimit clamped to max 480")
+        prefs.maxDrift = 2
+        expect(prefs.maxDrift == 5, "maxDrift clamped to min 5")
+        prefs.wind = -5
+        expect(prefs.wind == -1.2, "wind clamped to -1.2")
+        let prefsReloaded = SnowPreferences(defaults: defaults)
+        expect(prefsReloaded.flakeLimit == 480 && prefsReloaded.maxDrift == 5 && prefsReloaded.wind == -1.2, "SnowPreferences persisted")
+        prefsReloaded.resetWeather()
+        expect(prefsReloaded.flakeLimit == 260 && prefsReloaded.maxDrift == 10 && prefsReloaded.wind == 0, "SnowPreferences reset works")
 
         print("ALL TESTS PASSED")
     }

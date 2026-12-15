@@ -1,8 +1,10 @@
 import Cocoa
+import Combine
 
-public struct AppEntry: Codable, Equatable, Hashable {
+public struct AppEntry: Codable, Equatable, Hashable, Identifiable {
     public var bundleID: String
     public var name: String
+    public var id: String { key }
     public init(bundleID: String, name: String) {
         self.bundleID = bundleID
         self.name = name
@@ -10,11 +12,64 @@ public struct AppEntry: Codable, Equatable, Hashable {
     public var key: String { bundleID.isEmpty ? name : bundleID }
 }
 
-public final class ExclusionStore {
+public final class SnowPreferences: ObservableObject {
+    public static let shared = SnowPreferences()
+    private let defaults: UserDefaults
+
+    @Published public var isEnabled: Bool {
+        didSet { defaults.set(isEnabled, forKey: "snow.isEnabled") }
+    }
+    @Published public var flakeLimit: Double {
+        didSet {
+            let clamped = min(480, max(60, flakeLimit))
+            if clamped != flakeLimit { flakeLimit = clamped; return }
+            defaults.set(clamped, forKey: "snow.flakeLimit")
+        }
+    }
+    @Published public var maxDrift: Double {
+        didSet {
+            let clamped = min(18, max(5, maxDrift))
+            if clamped != maxDrift { maxDrift = clamped; return }
+            defaults.set(clamped, forKey: "snow.maxDrift")
+        }
+    }
+    @Published public var wind: Double {
+        didSet {
+            let clamped = min(1.2, max(-1.2, wind))
+            if clamped != wind { wind = clamped; return }
+            defaults.set(clamped, forKey: "snow.wind")
+        }
+    }
+    @Published public var showShovel: Bool {
+        didSet { defaults.set(showShovel, forKey: "snow.showShovel") }
+    }
+
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        self.isEnabled = defaults.object(forKey: "snow.isEnabled") as? Bool ?? true
+        let savedFlakes = defaults.object(forKey: "snow.flakeLimit") as? Double ?? 260
+        self.flakeLimit = min(480, max(60, savedFlakes))
+        let savedDrift = defaults.object(forKey: "snow.maxDrift") as? Double ?? 10
+        self.maxDrift = min(18, max(5, savedDrift))
+        let savedWind = defaults.object(forKey: "snow.wind") as? Double ?? 0
+        self.wind = min(1.2, max(-1.2, savedWind))
+        self.showShovel = defaults.object(forKey: "snow.showShovel") as? Bool ?? true
+    }
+
+    public func resetWeather() {
+        isEnabled = true
+        flakeLimit = 260
+        maxDrift = 10
+        wind = 0
+        showShovel = true
+    }
+}
+
+public final class ExclusionStore: ObservableObject {
     public static let shared = ExclusionStore()
     private let defaults: UserDefaults
     private let storageKey: String
-    public private(set) var entries: [AppEntry] = []
+    @Published public private(set) var entries: [AppEntry] = []
 
     public init(defaults: UserDefaults = .standard, key: String = "excludedAppsV1") {
         self.defaults = defaults
@@ -48,15 +103,24 @@ public final class ExclusionStore {
     @discardableResult
     public func add(_ entry: AppEntry) -> Bool {
         guard !isExcluded(bundleID: entry.bundleID, ownerName: entry.name) else { return false }
-        entries.append(entry)
-        entries.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        var next = entries
+        next.append(entry)
+        next.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        entries = next
         save()
         return true
     }
 
     public func remove(at index: Int) {
         guard entries.indices.contains(index) else { return }
-        entries.remove(at: index)
+        var next = entries
+        next.remove(at: index)
+        entries = next
+        save()
+    }
+
+    public func remove(_ entry: AppEntry) {
+        entries.removeAll { $0.key == entry.key }
         save()
     }
 }
@@ -73,8 +137,6 @@ public func windowCornerInset(_ ix: Int, width n: Int) -> CGFloat {
 }
 
 /// Computes the vertical interval `(upperY, lowerY)` of the snow drift at column `ix` on a window whose true top is `windowTop`.
-/// - When there is room above the window (`windowTop - menuBarH >= h`), the drift rises upward (`windowTop - h`) and hugs the edge by `2pt` (`windowTop + 2`).
-/// - When the window is flush against `menuBarH`, upward growth stops at `menuBarH` and the excess forms a subtle wavy overhang of at most `~4.6pt` (safely above macOS traffic lights which start at `+5.5..8pt`).
 public func driftVerticalSpan(windowTop: CGFloat, menuBarH: CGFloat, ix: Int, width n: Int, pileHeight h: CGFloat) -> (upperY: CGFloat, lowerY: CGFloat) {
     let c = windowCornerInset(ix, width: n)
     let edgeY = windowTop + c
@@ -147,7 +209,7 @@ public struct AppReportDiagnostic {
         lines.append("")
         lines.append("### Скриншот")
         if hasScreenshotInClipboard {
-            lines.append("> Скриншот скопирован в буфер обмена — нажмите **⌘V (Cmd+V)** прямо в это поле, чтобы вставить картинку.")
+            lines.append("> Скриншот скопирован в буфер обмена: нажмите **Cmd+V** прямо в это поле, чтобы вставить картинку.")
         } else {
             lines.append("_Прикрепите или вставьте скриншот (Cmd+V)_")
         }
