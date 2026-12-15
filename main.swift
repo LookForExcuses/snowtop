@@ -192,7 +192,7 @@ final class ShovelView: NSView {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.translateBy(x: shovelTip.x, y: shovelTip.y)
         ctx.rotate(by: angle)
-        ctx.scaleBy(x: 0.62, y: 0.62)
+        ctx.scaleBy(x: 0.31, y: 0.31)
         ctx.setShadow(offset: CGSize(width: 1, height: -2), blur: 3, color: NSColor(white: 0, alpha: 0.35).cgColor)
         ctx.setStrokeColor(NSColor(calibratedRed: 0.62, green: 0.42, blue: 0.22, alpha: 1).cgColor)
         ctx.setLineWidth(4); ctx.setLineCap(.round)
@@ -286,14 +286,14 @@ final class Shovel {
         if attachedID == nil && !dragging && !free, let w = wins.first(where: { $0.rect.width > 300 && $0.rect.minY > 20 }) ?? wins.first(where: { $0.rect.width > 300 }) {
             attachedID = w.id
             attachDX = w.rect.width * 0.75
-            attachDY = 5
+            attachDY = 3
             view.angle = -0.28
             view.needsDisplay = true
         }
         if let id = attachedID, !dragging, let w = wins.first(where: { $0.id == id }), var p = piles[w.id] {
             let c = Int(attachDX)
             for j in max(1, c - 14)..<min(p.count - 1, c + 15) {
-                p[j] = max(p[j], 4.5 * exp(-CGFloat((j - c) * (j - c)) / 50))
+                p[j] = max(p[j], 3 * exp(-CGFloat((j - c) * (j - c)) / 30))
             }
             piles[w.id] = p
         }
@@ -303,7 +303,7 @@ final class Shovel {
         }
         guard dragging else { return }
         let t = tip
-        let x0 = min(t.x, lastTip?.x ?? t.x) - 9, x1 = max(t.x, lastTip?.x ?? t.x) + 9
+        let x0 = min(t.x, lastTip?.x ?? t.x) - 5, x1 = max(t.x, lastTip?.x ?? t.x) + 5
         lastTip = t
         for w in wins {
             guard var p = piles[w.id] else { continue }
