@@ -20,6 +20,7 @@ func refreshWindows() {
     if let sc = NSScreen.screens.first { menuBarH = max(0, sc.frame.maxY - sc.visibleFrame.maxY) }
 
     guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return }
+    updateBlockers(list)
     var out: [Win] = []
     for w in list {
         let layer = (w[kCGWindowLayer as String] as? Int) ?? 99
@@ -48,6 +49,26 @@ func refreshWindows() {
             }
         } else { piles[w.id] = [CGFloat](repeating: 0, count: n) }
     }
+}
+
+func drift(_ j: Int, _ id: Int) -> CGFloat {
+    let x = CGFloat(j), ph = CGFloat(id % 97)
+    let n = 0.5 + 0.26 * sin(x / 41 + ph) + 0.16 * sin(x / 15 + ph * 2) + 0.08 * sin(x / 83 + ph * 3)
+    return max(0.2, min(1, n * 1.15))
+}
+var blockers: [CGRect] = []
+func updateBlockers(_ list: [[String: Any]]) {
+    var out: [CGRect] = []
+    for w in list where (w[kCGWindowOwnerName as String] as? String) == "MyNotch" {
+        if let b = w[kCGWindowBounds as String] as? [String: CGFloat] {
+            out.append(CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0).insetBy(dx: -6, dy: 0))
+        }
+    }
+    if let sc = NSScreen.screens.first, sc.safeAreaInsets.top > 0,
+       let l = sc.auxiliaryTopLeftArea, let r = sc.auxiliaryTopRightArea {
+        out.append(CGRect(x: l.maxX - 4, y: 0, width: r.minX - l.maxX + 8, height: sc.safeAreaInsets.top + 6))
+    }
+    blockers = out
 }
 
 let cornerR: CGFloat = 10
@@ -96,7 +117,7 @@ func step(_ bounds: CGRect) {
                 for d in -16...16 {
                     let j = ix + d
                     if j >= 1 && j < p.count - 1 {
-                        let cap = maxPile * min(1, CGFloat(min(j, p.count - j)) / 24)
+                        let cap = maxPile * drift(j, w.id) * min(1, CGFloat(min(j, p.count - j)) / 24)
                         if p[j] < cap { p[j] = min(cap, p[j] + inc * exp(-CGFloat(d * d) / 72)) }
                     }
                 }
@@ -331,6 +352,11 @@ class SnowView: NSView {
     override func draw(_ dirty: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.clip(to: CGRect(x: 0, y: menuBarH, width: bounds.width, height: max(0, bounds.height - menuBarH)))
+        if !blockers.isEmpty {
+            let cp = CGMutablePath(); cp.addRect(bounds)
+            for b in blockers { cp.addRect(b.offsetBy(dx: -origin.x, dy: -origin.y)) }
+            ctx.addPath(cp); ctx.clip(using: .evenOdd)
+        }
         for (i, w) in wins.enumerated() {
             guard let p = piles[w.id], (p.max() ?? 0) > 0.3 else { continue }
             ctx.saveGState()
