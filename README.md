@@ -1,0 +1,49 @@
+# ❄️ Snowtop
+
+Falling snow for macOS that settles on the top edge of every app window and slowly builds up into drifts.
+A menu bar app, click-through, multi-monitor, ~0% CPU idle.
+
+## Install
+
+**One line (recommended, also for AI agents):**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/LookForExcuses/snowtop/main/install.sh | sh
+```
+
+**Manual:** download `Snowtop-<version>.zip` from [Releases](https://github.com/LookForExcuses/snowtop/releases/latest), unzip, move `Snowtop.app` to `/Applications`.
+The app is ad-hoc signed, not notarized. If macOS blocks it: right-click → Open, or run
+`xattr -dr com.apple.quarantine /Applications/Snowtop.app`.
+
+Requires macOS 13+. Apple Silicon and Intel.
+
+## Use
+
+Menu bar icon ❄️:
+- **Стереть снег** – clear all drifts
+- **Запускать при входе** – launch at login
+- **Проверить обновления** – update in place
+
+Updates are also checked automatically once a day against GitHub Releases. Re-running `install.sh` also updates.
+
+## Build from source
+
+```sh
+sh scripts/build.sh 0.1.0   # -> dist/Snowtop.app + dist/Snowtop-0.1.0.zip (universal)
+```
+
+## Release
+
+Push a tag `vX.Y.Z`; the GitHub Action builds and publishes the zip. The in-app updater picks up the newest release.
+
+```sh
+git tag v0.1.1 && git push origin v0.1.1
+```
+
+## For agents
+
+See [AGENTS.md](AGENTS.md) and [llms.txt](llms.txt).
+
+## License
+
+MIT
