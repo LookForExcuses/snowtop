@@ -61,8 +61,8 @@ func step(_ bounds: CGRect) {
         flakes.append(Flake(x: CGFloat.random(in: bounds.minX...bounds.maxX), y: bounds.minY - 5, r: r,
                             vy: 0.6 + r * 0.35, ph: .random(in: 0...6.28), sw: .random(in: 0.2...0.7)))
     }
-    if let w = wins.randomElement(), Int.random(in: 0..<3) == 0 {
-        let pt = CGPoint(x: CGFloat.random(in: (w.rect.minX + 2)...(w.rect.maxX - 2)), y: w.rect.minY - CGFloat.random(in: 15...140))
+    for w in wins.prefix(8) where CGFloat.random(in: 0..<1) < 0.5 * min(1, w.rect.width / 1500) {
+        let pt = CGPoint(x: CGFloat.random(in: (w.rect.minX + 2)...(w.rect.maxX - 2)), y: w.rect.minY - CGFloat.random(in: 12...90))
         if pt.y >= bounds.minY && !wins.contains(where: { $0.rect.contains(pt) }) {
             let r = CGFloat.random(in: 1.2...3.6)
             flakes.append(Flake(x: pt.x, y: pt.y, r: r, vy: 0.6 + r * 0.35, ph: .random(in: 0...6.28), sw: .random(in: 0.2...0.7)))
@@ -83,7 +83,7 @@ func step(_ bounds: CGRect) {
             let surf = top + corner(ix, p.count) - p[ix]
             if py <= surf && f.y >= surf {
                 if covered(CGPoint(x: f.x, y: top + 1), above: i) { continue }
-                let inc = f.r * 0.05
+                let inc = f.r * 0.35
                 for d in -16...16 {
                     let j = ix + d
                     if j >= 1 && j < p.count - 1 {
