@@ -15,7 +15,10 @@ var frame = 0
 let skipOwners: Set<String> = ["Window Server", "Dock", "Control Center", "Notification Center", "Snowtop", "Screenshot", "BetterDisplay", "Spotlight"]
 let myPID = ProcessInfo.processInfo.processIdentifier
 
+var menuBarH: CGFloat = 33
 func refreshWindows() {
+    if let sc = NSScreen.screens.first { menuBarH = max(0, sc.frame.maxY - sc.visibleFrame.maxY) }
+
     guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return }
     var out: [Win] = []
     for w in list {
@@ -26,7 +29,9 @@ func refreshWindows() {
               (w[kCGWindowAlpha as String] as? Double ?? 1) > 0.1,
               let b = w[kCGWindowBounds as String] as? [String: CGFloat],
               let id = w[kCGWindowNumber as String] as? Int else { continue }
-        let r = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
+        var r = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
+        let lim = menuBarH + maxPile + 2
+        if r.minY < lim { r.size.height -= lim - r.minY; r.origin.y = lim }
         if r.width < 80 || r.height < 40 { continue }
         out.append(Win(id: id, rect: r))
     }
@@ -325,6 +330,7 @@ class SnowView: NSView {
     override var isFlipped: Bool { true }
     override func draw(_ dirty: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        ctx.clip(to: CGRect(x: 0, y: menuBarH, width: bounds.width, height: max(0, bounds.height - menuBarH)))
         for (i, w) in wins.enumerated() {
             guard let p = piles[w.id], (p.max() ?? 0) > 0.3 else { continue }
             ctx.saveGState()
