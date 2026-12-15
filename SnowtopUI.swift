@@ -18,28 +18,57 @@ struct RunningTargetApp {
 }
 
 func currentOpenTargetApps() -> [RunningTargetApp] {
-    guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
+    let list = (CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]]) ?? []
+    var winByPID: [Int32: (id: Int, rect: CGRect, onScreen: Bool)] = [:]
     var seenPIDs = Set<Int32>()
     var result: [RunningTargetApp] = []
+
     for w in list {
         let layer = (w[kCGWindowLayer as String] as? Int) ?? 99
         let owner = (w[kCGWindowOwnerName as String] as? String) ?? ""
         let pid = (w[kCGWindowOwnerPID as String] as? Int32) ?? 0
-        guard layer >= 0, layer <= 8, !skipOwners.contains(owner), !owner.isEmpty,
-              pid != myPID, pid > 0, !seenPIDs.contains(pid),
+        guard layer >= 0, layer <= 8, !skipOwners.contains(owner),
+              pid != myPID, pid > 0,
               let b = w[kCGWindowBounds as String] as? [String: CGFloat],
               let id = w[kCGWindowNumber as String] as? Int else { continue }
         let r = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
         if r.width < 80 || r.height < 40 { continue }
-        seenPIDs.insert(pid)
-        let running = NSRunningApplication(processIdentifier: pid)
+        let onScreen = (w[kCGWindowIsOnscreen as String] as? Bool) ?? false
+        if let existing = winByPID[pid] {
+            if onScreen && !existing.onScreen { winByPID[pid] = (id, r, true) }
+        } else {
+            winByPID[pid] = (id, r, onScreen)
+        }
+    }
+
+    func appendApp(pid: Int32, fallbackName: String, running: NSRunningApplication?) {
+        guard !seenPIDs.contains(pid), pid != myPID else { return }
+        let name = running?.localizedName ?? fallbackName
+        guard !name.isEmpty, !skipOwners.contains(name) else { return }
         let bid = running?.bundleIdentifier ?? ""
+        if bid.hasPrefix("com.apple.") && bid != "com.apple.Safari" && bid != "com.apple.finder" && bid != "com.apple.Notes" && bid != "com.apple.Terminal" && running?.activationPolicy != .regular {
+            return
+        }
+        seenPIDs.insert(pid)
         var ver = ""
         if let url = running?.bundleURL, let bundle = Bundle(url: url) {
             ver = (bundle.infoDictionary?["CFBundleShortVersionString"] as? String) ?? ""
         }
-        result.append(RunningTargetApp(pid: pid, name: owner, bundleID: bid, appVersion: ver, windowID: id, windowRect: r))
+        let winfo = winByPID[pid]
+        result.append(RunningTargetApp(pid: pid, name: name, bundleID: bid, appVersion: ver,
+                                       windowID: winfo?.id ?? 0, windowRect: winfo?.rect ?? .zero))
     }
+
+    // 1. All regular running apps (Dock apps across all Spaces / minimized)
+    for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
+        appendApp(pid: app.processIdentifier, fallbackName: app.localizedName ?? "", running: app)
+    }
+    // 2. Any other app with an on-screen window (e.g. menu bar utilities with open panels)
+    for (pid, info) in winByPID where info.onScreen {
+        appendApp(pid: pid, fallbackName: "", running: NSRunningApplication(processIdentifier: pid))
+    }
+
+    result.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     return result
 }
 
@@ -57,6 +86,12 @@ func dumpTopAXElements(pid: Int32, windowRect: CGRect) -> [AXElementDump] {
         }
     }
     guard let aw = targetWin ?? axWins.first else { return [] }
+    let axWinRect: CGRect
+    if let f = AXPoller.frame(aw) {
+        axWinRect = f
+    } else {
+        axWinRect = windowRect
+    }
     var dumps: [AXElementDump] = []
     var budget = 500
     func walkDump(_ e: AXUIElement, _ depth: Int) {
@@ -66,8 +101,8 @@ func dumpTopAXElements(pid: Int32, windowRect: CGRect) -> [AXElementDump] {
         if role == "AXWebArea" { return }
         let subrole = AXPoller.attr(e, kAXSubroleAttribute) as? String ?? ""
         if let f = AXPoller.frame(e) {
-            if f.height > 0 && f.minY > windowRect.minY + 140 { return }
-            if f.minY >= windowRect.minY, f.minY <= windowRect.minY + 120, f.width >= 16, f.height >= 12 {
+            if f.height > 0 && f.minY > axWinRect.minY + 140 { return }
+            if f.minY >= axWinRect.minY, f.minY <= axWinRect.minY + 120, f.width >= 16, f.height >= 12 {
                 dumps.append(AXElementDump(role: role, subrole: subrole, frame: f))
             }
         }

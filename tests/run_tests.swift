@@ -70,6 +70,18 @@ struct TestRunner {
         expect(url!.absoluteString.hasPrefix("https://github.com/LookForExcuses/snowtop/issues/new?"), "correct GitHub endpoint")
         expect(url!.absoluteString.contains("labels=app-compat"), "label attached")
 
+        // 3. Excluded foreground window occludes snow from background window at identical bounds (Dia over Antigravity case)
+        let diaReal = CGRect(x: 0, y: 33, width: 1512, height: 864)
+        let agRect = CGRect(x: 0, y: 45, width: 1512, height: 852)
+        let boxes = [
+            WindowOcclusionBox(rect: diaReal, real: diaReal, ledge: false, excluded: true),
+            WindowOcclusionBox(rect: agRect, real: diaReal, ledge: false, excluded: false)
+        ]
+        // Snow drift on Antigravity (y=42..46) must be covered by excluded Dia in front (zi=0 < 1)
+        expect(isPointCovered(CGPoint(x: 500, y: 42), above: 1, boxes: boxes, maxPile: 10), "excluded Dia hides Antigravity drift behind it")
+        expect(isPointCovered(CGPoint(x: 500, y: 46), above: 1, boxes: boxes, maxPile: 10), "excluded Dia hides Antigravity top edge behind it")
+        expect(!isPointCovered(CGPoint(x: 500, y: 42), above: 0, boxes: boxes, maxPile: 10), "front window itself is not covered")
+
         print("ALL TESTS PASSED")
     }
 }

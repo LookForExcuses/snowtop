@@ -70,6 +70,28 @@ public final class ExclusionStore {
     }
 }
 
+public struct WindowOcclusionBox {
+    public var rect: CGRect
+    public var real: CGRect
+    public var ledge: Bool
+    public var excluded: Bool
+    public init(rect: CGRect, real: CGRect, ledge: Bool = false, excluded: Bool = false) {
+        self.rect = rect
+        self.real = real
+        self.ledge = ledge
+        self.excluded = excluded
+    }
+}
+
+public func isPointCovered(_ pt: CGPoint, above idx: Int, boxes: [WindowOcclusionBox], maxPile: CGFloat = 10) -> Bool {
+    let limit = min(idx, boxes.count)
+    for i in 0..<limit where !boxes[i].ledge {
+        let r = boxes[i].excluded ? boxes[i].real.insetBy(dx: 0, dy: -(maxPile + 6)) : boxes[i].rect
+        if r.contains(pt) { return true }
+    }
+    return false
+}
+
 public struct AXElementDump: Equatable {
     public var role: String
     public var subrole: String

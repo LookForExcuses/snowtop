@@ -5,7 +5,7 @@ let repo = "LookForExcuses/snowtop"
 let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.0.0"
 
 struct Flake { var x: CGFloat; var y: CGFloat; var r: CGFloat; var vy: CGFloat; var ph: CGFloat; var sw: CGFloat; var target: Int? = nil }
-struct Win { var id: Int; var rect: CGRect; var pid: Int32 = 0; var real: CGRect = .zero; var ledge = false; var zi = 0 }
+struct Win { var id: Int; var rect: CGRect; var pid: Int32 = 0; var real: CGRect = .zero; var ledge = false; var excluded = false; var zi = 0 }
 struct Ledge { var id: Int; var dx: CGFloat; var dy: CGFloat; var w: CGFloat }
 var axLedges: [Int: [Ledge]] = [:]
 var axSnapshot: [(id: Int, pid: Int32, real: CGRect)] = []
@@ -32,30 +32,33 @@ func refreshWindows() {
         let pid = (w[kCGWindowOwnerPID as String] as? Int32) ?? 0
         guard layer >= 0, layer <= 8, !skipOwners.contains(owner),
               pid != myPID,
-              !ExclusionStore.shared.isExcluded(bundleID: bundleIDForPID(pid), ownerName: owner),
               (w[kCGWindowAlpha as String] as? Double ?? 1) > 0.1,
               let b = w[kCGWindowBounds as String] as? [String: CGFloat],
               let id = w[kCGWindowNumber as String] as? Int else { continue }
-        var r = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
-        let lim = menuBarH + maxPile + 2
-        if r.minY < lim { r.size.height -= lim - r.minY; r.origin.y = lim }
+        let realRect = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
+        let isExcl = ExclusionStore.shared.isExcluded(bundleID: bundleIDForPID(pid), ownerName: owner)
+        var r = realRect
+        if !isExcl {
+            let lim = menuBarH + maxPile + 2
+            if r.minY < lim { r.size.height -= lim - r.minY; r.origin.y = lim }
+        }
         if r.width < 80 || r.height < 40 { continue }
-        out.append(Win(id: id, rect: r, pid: (w[kCGWindowOwnerPID as String] as? Int32) ?? 0, real: CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0), ledge: false, zi: out.count))
+        out.append(Win(id: id, rect: r, pid: pid, real: realRect, ledge: false, excluded: isExcl, zi: out.count))
     }
-    axLock.lock(); axSnapshot = out.map { ($0.id, $0.pid, $0.real) }; axLock.unlock()
+    axLock.lock(); axSnapshot = out.filter { !$0.excluded }.map { ($0.id, $0.pid, $0.real) }; axLock.unlock()
     if axTrusted && ledgesOn {
-        for w in out {
+        for w in out where !w.excluded {
             for l in axLedges[w.id] ?? [] {
                 let r = CGRect(x: w.real.minX + l.dx, y: w.real.minY + l.dy, width: l.w, height: 6)
                 if r.minY < w.rect.minY { continue }
-                out.append(Win(id: l.id, rect: r, pid: w.pid, real: r, ledge: true, zi: w.zi))
+                out.append(Win(id: l.id, rect: r, pid: w.pid, real: r, ledge: true, excluded: false, zi: w.zi))
             }
         }
     }
     wins = out
-    let ids = Set(out.map { $0.id })
-    for k in piles.keys where !ids.contains(k) { piles[k] = nil }
-    for w in out {
+    let activeIDs = Set(out.filter { !$0.excluded }.map { $0.id })
+    for k in piles.keys where !activeIDs.contains(k) { piles[k] = nil }
+    for w in out where !w.excluded {
         let n = Int(w.rect.width)
         if let p = piles[w.id] {
             if p.count != n {
@@ -98,7 +101,11 @@ func corner(_ ix: Int, _ n: Int, _ led: Bool = false) -> CGFloat {
 }
 
 func covered(_ pt: CGPoint, above idx: Int) -> Bool {
-    for i in 0..<idx where wins[i].rect.contains(pt) { return true }
+    let limit = min(idx, wins.count)
+    for i in 0..<limit where !wins[i].ledge {
+        let r = wins[i].excluded ? wins[i].real.insetBy(dx: 0, dy: -(maxPile + 6)) : wins[i].rect
+        if r.contains(pt) { return true }
+    }
     return false
 }
 
@@ -122,7 +129,7 @@ func step(_ bounds: CGRect) {
         flakes.append(Flake(x: CGFloat.random(in: bounds.minX...bounds.maxX), y: bounds.minY - 5, r: r,
                             vy: 0.6 + r * 0.35, ph: .random(in: 0...6.28), sw: .random(in: 0.2...0.7)))
     }
-    for w in wins.prefix(8) where !w.ledge && CGFloat.random(in: 0..<1) < 0.5 * min(1, w.rect.width / 1500) {
+    for w in wins.prefix(8) where !w.ledge && !w.excluded && CGFloat.random(in: 0..<1) < 0.5 * min(1, w.rect.width / 1500) {
         let pt = CGPoint(x: CGFloat.random(in: (w.rect.minX + 2)...(w.rect.maxX - 2)), y: w.rect.minY - CGFloat.random(in: 12...90))
         if pt.y >= bounds.minY && !wins.contains(where: { !$0.ledge && $0.rect.contains(pt) }) {
             let r = CGFloat.random(in: 1.2...3.6)
@@ -163,6 +170,10 @@ func step(_ bounds: CGRect) {
         }
         for w in wins where !w.ledge {
             let top = w.rect.minY
+            if w.excluded {
+                if f.y >= w.real.minY && f.y <= w.real.maxY && f.x >= w.real.minX && f.x <= w.real.maxX { continue outer }
+                continue
+            }
             let ix = Int(f.x - w.rect.minX)
             guard f.x > w.rect.minX + 2, f.x < w.rect.maxX - 2, ix >= 0, var p = piles[w.id], ix < p.count else { continue }
             let surf = top + corner(ix, p.count) - p[ix]
@@ -177,7 +188,7 @@ func step(_ bounds: CGRect) {
         alive.append(f)
     }
     flakes = alive
-    for (k, var p) in piles {
+    for (k, p) in piles {
         guard p.count > 4 else { continue }
         var q = p
         for j in 1..<(p.count - 1) { q[j] = p[j] * 0.9 + (p[j - 1] + p[j + 1]) * 0.05 }
@@ -412,7 +423,8 @@ final class Shovel {
         dragging = false
         lastTip = nil
         let t = tip
-        for w in wins {
+        for w in wins where !w.excluded {
+            if covered(t, above: w.zi) { continue }
             let ix = Int(t.x - w.rect.minX)
             guard let p = piles[w.id], ix >= 4, ix < p.count - 4 else { continue }
             let top = w.rect.minY
@@ -429,24 +441,33 @@ final class Shovel {
         }
     }
     func update() {
-        if attachedID == nil && !dragging && !free, let w = wins.first(where: { $0.rect.width > 300 && $0.rect.minY > 20 }) ?? wins.first(where: { $0.rect.width > 300 }) {
+        if attachedID == nil && !dragging && !free,
+           let w = wins.first(where: { !$0.excluded && !$0.ledge && $0.rect.width > 300 && !covered(CGPoint(x: $0.rect.minX + $0.rect.width * 0.75, y: $0.rect.minY + 1), above: $0.zi) }) {
             attachedID = w.id
             attachDX = w.rect.width * 0.75
             attachDY = 3
             view.angle = -0.28
             view.needsDisplay = true
         }
-        if let id = attachedID, !dragging, let w = wins.first(where: { $0.id == id }), var p = piles[w.id] {
-            let c = Int(attachDX)
-            let lo = max(1, c - 14), hi = min(p.count - 1, c + 15)
-            if lo < hi {
-                for j in lo..<hi { p[j] = max(p[j], 3 * exp(-CGFloat((j - c) * (j - c)) / 30)) }
-                piles[w.id] = p
-            }
-        }
         if let id = attachedID, !dragging {
-            guard let w = wins.first(where: { $0.id == id }) else { attachedID = nil; view.angle = 0; view.needsDisplay = true; return }
+            guard let w = wins.first(where: { $0.id == id && !$0.excluded }),
+                  !covered(CGPoint(x: w.rect.minX + attachDX, y: w.rect.minY + 1), above: w.zi) else {
+                attachedID = nil
+                window.orderOut(nil)
+                return
+            }
+            if !window.isVisible { window.orderFrontRegardless() }
+            if var p = piles[w.id] {
+                let c = Int(attachDX)
+                let lo = max(1, c - 14), hi = min(p.count - 1, c + 15)
+                if lo < hi {
+                    for j in lo..<hi { p[j] = max(p[j], 3 * exp(-CGFloat((j - c) * (j - c)) / 30)) }
+                    piles[w.id] = p
+                }
+            }
             place(tip: CGPoint(x: w.rect.minX + attachDX, y: w.rect.minY + attachDY))
+        } else if dragging && !window.isVisible {
+            window.orderFrontRegardless()
         }
         guard dragging else { return }
         let t = tip
@@ -478,7 +499,7 @@ class SnowView: NSView {
             for b in blockers { cp.addRect(b.offsetBy(dx: -origin.x, dy: -origin.y)) }
             ctx.addPath(cp); ctx.clip(using: .evenOdd)
         }
-        for (i, w) in wins.enumerated() {
+        for w in wins where !w.excluded {
             guard let p = piles[w.id], (p.max() ?? 0) > 0.3 else { continue }
             ctx.saveGState()
             ctx.setShadow(offset: CGSize(width: 0, height: 1), blur: 3, color: NSColor(white: 0, alpha: 0.25).cgColor)
@@ -516,6 +537,8 @@ class SnowView: NSView {
         ctx.setFillColor(NSColor.white.withAlphaComponent(0.9).cgColor)
         ctx.setShadow(offset: .zero, blur: 2, color: NSColor(white: 0, alpha: 0.3).cgColor)
         for f in flakes {
+            let pt = CGPoint(x: f.x, y: f.y)
+            if wins.contains(where: { $0.excluded && $0.real.insetBy(dx: -2, dy: -2).contains(pt) }) { continue }
             let r = f.r
             ctx.fillEllipse(in: CGRect(x: f.x - origin.x - r, y: f.y - origin.y - r, width: r * 2, height: r * 2))
         }
