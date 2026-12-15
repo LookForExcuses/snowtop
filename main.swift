@@ -4,19 +4,15 @@ import ServiceManagement
 let repo = "LookForExcuses/snowtop"
 let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.0.0"
 
-struct Flake { var x: CGFloat; var y: CGFloat; var r: CGFloat; var vy: CGFloat; var ph: CGFloat; var sw: CGFloat; var target: Int? = nil }
-struct Win { var id: Int; var rect: CGRect; var pid: Int32 = 0; var real: CGRect = .zero; var ledge = false; var excluded = false; var zi = 0 }
-struct Ledge { var id: Int; var dx: CGFloat; var dy: CGFloat; var w: CGFloat }
-var axLedges: [Int: [Ledge]] = [:]
-var axSnapshot: [(id: Int, pid: Int32, real: CGRect)] = []
-let axLock = NSLock()
+struct Flake { var x: CGFloat; var y: CGFloat; var r: CGFloat; var vy: CGFloat; var ph: CGFloat; var sw: CGFloat }
+struct Win { var id: Int; var rect: CGRect; var pid: Int32 = 0; var real: CGRect = .zero; var excluded = false; var zi = 0 }
 
 let maxPile: CGFloat = 10
 var piles: [Int: [CGFloat]] = [:]
 var flakes: [Flake] = []
 var wins: [Win] = []
 var frame = 0
-let skipOwners: Set<String> = ["Window Server", "Dock", "Control Center", "Notification Center", "Snowtop", "Screenshot", "BetterDisplay", "Spotlight"]
+let skipOwners: Set<String> = ["Window Server", "Dock", "Control Center", "Notification Center", "Snowtop", "Screenshot", "BetterDisplay", "Spotlight", "MyNotch"]
 let myPID = ProcessInfo.processInfo.processIdentifier
 
 var menuBarH: CGFloat = 33
@@ -36,45 +32,41 @@ func refreshWindows() {
               let b = w[kCGWindowBounds as String] as? [String: CGFloat],
               let id = w[kCGWindowNumber as String] as? Int else { continue }
         let realRect = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
+        if realRect.width < 80 || realRect.height < 40 { continue }
+        // Ignore desktop-sized background helper windows at negative layers or above screen
+        if realRect.maxY <= menuBarH + 4 { continue }
         let isExcl = ExclusionStore.shared.isExcluded(bundleID: bundleIDForPID(pid), ownerName: owner)
         var r = realRect
-        if !isExcl {
-            let lim = menuBarH + maxPile + 2
-            if r.minY < lim { r.size.height -= lim - r.minY; r.origin.y = lim }
+        if r.minY < menuBarH {
+            r.size.height -= (menuBarH - r.minY)
+            r.origin.y = menuBarH
         }
-        if r.width < 80 || r.height < 40 { continue }
-        out.append(Win(id: id, rect: r, pid: pid, real: realRect, ledge: false, excluded: isExcl, zi: out.count))
-    }
-    axLock.lock(); axSnapshot = out.filter { !$0.excluded }.map { ($0.id, $0.pid, $0.real) }; axLock.unlock()
-    if axTrusted && ledgesOn {
-        for w in out where !w.excluded {
-            for l in axLedges[w.id] ?? [] {
-                let r = CGRect(x: w.real.minX + l.dx, y: w.real.minY + l.dy, width: l.w, height: 6)
-                if r.minY < w.rect.minY { continue }
-                out.append(Win(id: l.id, rect: r, pid: w.pid, real: r, ledge: true, excluded: false, zi: w.zi))
-            }
-        }
+        out.append(Win(id: id, rect: r, pid: pid, real: realRect, excluded: isExcl, zi: out.count))
     }
     wins = out
     let activeIDs = Set(out.filter { !$0.excluded }.map { $0.id })
     for k in piles.keys where !activeIDs.contains(k) { piles[k] = nil }
     for w in out where !w.excluded {
         let n = Int(w.rect.width)
+        guard n > 4 else { continue }
         if let p = piles[w.id] {
             if p.count != n {
                 let ratio = CGFloat(p.count) / CGFloat(n)
-                let gain = n < p.count ? min(ratio, 4) : 1
+                let gain = n < p.count ? min(ratio, 3.5) : 1
                 piles[w.id] = (0..<n).map { p[min(p.count - 1, Int(CGFloat($0) * ratio))] * gain }
             }
-        } else { piles[w.id] = [CGFloat](repeating: 0, count: n) }
+        } else {
+            piles[w.id] = [CGFloat](repeating: 0, count: n)
+        }
     }
 }
 
 func drift(_ j: Int, _ id: Int) -> CGFloat {
     let x = CGFloat(j), ph = CGFloat(id % 97)
-    let n = 0.5 + 0.26 * sin(x / 41 + ph) + 0.16 * sin(x / 15 + ph * 2) + 0.08 * sin(x / 83 + ph * 3)
-    return max(0.2, min(1, n * 1.15))
+    let n = 0.52 + 0.24 * sin(x / 43 + ph) + 0.15 * sin(x / 17 + ph * 2) + 0.09 * sin(x / 89 + ph * 3)
+    return max(0.25, min(1, n * 1.12))
 }
+
 var blockers: [CGRect] = []
 func updateBlockers(_ list: [[String: Any]]) {
     var out: [CGRect] = []
@@ -91,29 +83,19 @@ func updateBlockers(_ list: [[String: Any]]) {
     blockers = out
 }
 
-let cornerR: CGFloat = 10
-func corner(_ ix: Int, _ n: Int, _ led: Bool = false) -> CGFloat {
-    if led { return 0 }
-    let d = CGFloat(min(ix, n - ix))
-    if d >= cornerR { return 0 }
-    let t = cornerR - d
-    return cornerR - (cornerR * cornerR - t * t).squareRoot()
-}
-
 func covered(_ pt: CGPoint, above idx: Int) -> Bool {
     let limit = min(idx, wins.count)
-    for i in 0..<limit where !wins[i].ledge {
+    for i in 0..<limit {
         let w = wins[i]
         let topPad: CGFloat = w.excluded ? (maxPile + 6) : 0
-        let minY = min(w.real.minY, w.rect.minY) - topPad
-        let r = CGRect(x: w.real.minX, y: minY, width: w.real.width, height: w.real.maxY - minY)
+        let r = CGRect(x: w.real.minX, y: w.real.minY - topPad, width: w.real.width, height: w.real.height + topPad)
         if r.contains(pt) { return true }
     }
     return false
 }
 
 func isFlakeOverExcludedFrontWindow(_ pt: CGPoint) -> Bool {
-    for w in wins where !w.ledge {
+    for w in wins {
         if w.real.insetBy(dx: -2, dy: -2).contains(pt) {
             return w.excluded
         }
@@ -123,13 +105,12 @@ func isFlakeOverExcludedFrontWindow(_ pt: CGPoint) -> Bool {
 
 func deposit(_ w: Win, _ ix: Int, _ r: CGFloat, _ p: inout [CGFloat]) {
     let inc = r * 0.35
-    let edge = max(3, min(24, CGFloat(p.count) / 3))
-    let top = maxPile * (w.ledge ? 0.55 : 1)
+    let edge = max(4, min(24, CGFloat(p.count) / 3))
     for d in -16...16 {
         let j = ix + d
         if j >= 1 && j < p.count - 1 {
-            let cap = top * drift(j, w.id) * min(1, CGFloat(min(j, p.count - j)) / edge)
-            if p[j] < cap { p[j] = min(cap, p[j] + inc * exp(-CGFloat(d * d) / (w.ledge ? 18 : 72))) }
+            let cap = maxPile * drift(j, w.id) * min(1, CGFloat(min(j, p.count - j)) / edge)
+            if p[j] < cap { p[j] = min(cap, p[j] + inc * exp(-CGFloat(d * d) / 72)) }
         }
     }
 }
@@ -141,25 +122,14 @@ func step(_ bounds: CGRect) {
         flakes.append(Flake(x: CGFloat.random(in: bounds.minX...bounds.maxX), y: bounds.minY - 5, r: r,
                             vy: 0.6 + r * 0.35, ph: .random(in: 0...6.28), sw: .random(in: 0.2...0.7)))
     }
-    for w in wins.prefix(8) where !w.ledge && !w.excluded && CGFloat.random(in: 0..<1) < 0.5 * min(1, w.rect.width / 1500) {
-        let spawnMinY = max(bounds.minY, w.rect.minY - 90)
-        let spawnMaxY = w.rect.minY - 12
+    for w in wins.prefix(8) where !w.excluded && CGFloat.random(in: 0..<1) < 0.5 * min(1, w.rect.width / 1500) {
+        let spawnMinY = max(bounds.minY - 4, w.rect.minY - 85)
+        let spawnMaxY = w.rect.minY - 10
         guard spawnMinY < spawnMaxY else { continue }
         let pt = CGPoint(x: CGFloat.random(in: (w.rect.minX + 2)...(w.rect.maxX - 2)), y: CGFloat.random(in: spawnMinY...spawnMaxY))
         if !covered(pt, above: w.zi) {
             let r = CGFloat.random(in: 1.2...3.6)
             flakes.append(Flake(x: pt.x, y: pt.y, r: r, vy: 0.6 + r * 0.35, ph: .random(in: 0...6.28), sw: .random(in: 0.2...0.7)))
-        }
-    }
-    var ledgeByID: [Int: Win] = [:]
-    for w in wins where w.ledge {
-        ledgeByID[w.id] = w
-        if CGFloat.random(in: 0..<1) < 1.5 * min(1, w.rect.width / 1500), w.rect.width > 6 {
-            let pt = CGPoint(x: CGFloat.random(in: (w.rect.minX + 2)...(w.rect.maxX - 2)), y: w.rect.minY - CGFloat.random(in: 6...34))
-            if !covered(pt, above: w.zi) {
-                let r = CGFloat.random(in: 1.0...2.4)
-                flakes.append(Flake(x: pt.x, y: pt.y, r: r, vy: 0.6 + r * 0.3, ph: .random(in: 0...6.28), sw: .random(in: 0.1...0.4), target: w.id))
-            }
         }
     }
     var alive: [Flake] = []
@@ -170,20 +140,7 @@ func step(_ bounds: CGRect) {
         f.x += sin(f.ph) * f.sw
         f.y += f.vy
         if f.y > bounds.maxY + 5 { continue }
-        if let t = f.target {
-            guard let w = ledgeByID[t], f.x > w.rect.minX + 1, f.x < w.rect.maxX - 1, var p = piles[t] else { continue }
-            let ix = Int(f.x - w.rect.minX)
-            guard ix >= 0, ix < p.count else { continue }
-            let surf = w.rect.minY - p[ix]
-            if py <= surf && f.y >= surf {
-                deposit(w, ix, f.r, &p); piles[t] = p
-                continue outer
-            }
-            if f.y > w.rect.minY + 6 { continue }
-            alive.append(f)
-            continue
-        }
-        for w in wins where !w.ledge {
+        for w in wins {
             guard f.x >= w.real.minX, f.x <= w.real.maxX else { continue }
             if w.excluded {
                 if f.y >= w.real.minY && f.y <= w.real.maxY { continue outer }
@@ -192,16 +149,13 @@ func step(_ bounds: CGRect) {
             let top = w.rect.minY
             let ix = Int(f.x - w.rect.minX)
             if f.x > w.rect.minX + 2, f.x < w.rect.maxX - 2, ix >= 0, var p = piles[w.id], ix < p.count {
-                let surf = top + corner(ix, p.count) - p[ix]
+                let span = driftVerticalSpan(windowTop: top, menuBarH: menuBarH, ix: ix, width: p.count, pileHeight: p[ix])
+                let surf = max(menuBarH, span.upperY)
                 if py <= surf && f.y >= surf {
                     if covered(CGPoint(x: f.x, y: top + 1), above: w.zi) { continue }
                     deposit(w, ix, f.r, &p)
                     piles[w.id] = p
                     continue outer
-                }
-                // Flake is in the top gap of a menu-docked front window (e.g. y=33..45): keep falling onto THIS window, don't let background windows eat it
-                if f.y >= w.real.minY && f.y < surf && !covered(CGPoint(x: f.x, y: top + 1), above: w.zi) {
-                    break
                 }
             }
             if f.y > top + 3 && f.y < w.rect.maxY { continue outer }
@@ -217,7 +171,6 @@ func step(_ bounds: CGRect) {
         piles[k] = q
     }
 }
-
 
 enum Updater {
     static func newer(_ a: String, than b: String) -> Bool {
@@ -281,79 +234,6 @@ enum Updater {
                 NSApp.terminate(nil)
             }
         }.resume()
-    }
-}
-
-
-// MARK: - Accessibility ledges
-var axTrusted = false
-let ledgeBand: CGFloat = 64
-var ledgesOn = UserDefaults.standard.object(forKey: "ledgesOn") as? Bool ?? true
-enum AXPoller {
-    static let ledgeRoles: Set<String> = ["AXRadioButton", "AXTextField", "AXSearchField", "AXComboBox", "AXButton", "AXPopUpButton", "AXMenuButton", "AXTabGroup", "AXCheckBox", "AXSegmentedControl"]
-    static func attr(_ e: AXUIElement, _ n: String) -> CFTypeRef? {
-        var v: CFTypeRef?
-        return AXUIElementCopyAttributeValue(e, n as CFString, &v) == .success ? v : nil
-    }
-    static func frame(_ e: AXUIElement) -> CGRect? {
-        guard let pv = attr(e, kAXPositionAttribute), let sv = attr(e, kAXSizeAttribute) else { return nil }
-        var p = CGPoint.zero, s = CGSize.zero
-        guard AXValueGetValue(pv as! AXValue, .cgPoint, &p), AXValueGetValue(sv as! AXValue, .cgSize, &s) else { return nil }
-        return CGRect(origin: p, size: s)
-    }
-    static func walk(_ e: AXUIElement, _ depth: Int, _ real: CGRect, _ out: inout [CGRect], _ budget: inout Int) {
-        budget -= 1
-        if budget <= 0 || out.count >= 90 { return }
-        let role = attr(e, kAXRoleAttribute) as? String ?? ""
-        if role == "AXWebArea" { return }
-        if let f = frame(e) {
-            if f.height > 0 && f.minY > real.minY + ledgeBand + 30 { return }
-            if ledgeRoles.contains(role), f.minY >= real.minY + 6, f.minY <= real.minY + ledgeBand, f.width >= 24, f.width <= real.width * 0.8, f.height >= 16,
-               f.minX >= real.minX, f.maxX <= real.maxX {
-                let dup = out.contains { abs($0.minY - f.minY) < 3 && min($0.maxX, f.maxX) - max($0.minX, f.minX) > f.width * 0.5 }
-                if !dup { out.append(f) }
-            }
-        }
-        if depth >= 9 { return }
-        guard let kids = attr(e, kAXChildrenAttribute) as? [AXUIElement] else { return }
-        for k in kids { walk(k, depth + 1, real, &out, &budget) }
-    }
-    static func poll() {
-        axTrusted = AXIsProcessTrusted()
-        guard axTrusted else { return }
-        axLock.lock(); let snap = axSnapshot; axLock.unlock()
-        var results: [Int: [Ledge]] = [:]
-        let started = Date()
-        for pid in Set(snap.prefix(8).map { $0.pid }) {
-            if Date().timeIntervalSince(started) > 0.8 { break }
-            let app = AXUIElementCreateApplication(pid)
-            AXUIElementSetMessagingTimeout(app, 0.25)
-            _ = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-            guard let axWins = attr(app, kAXWindowsAttribute) as? [AXUIElement] else { continue }
-            for aw in axWins {
-                guard let f = frame(aw), let cg = snap.first(where: { $0.pid == pid && abs($0.real.minX - f.minX) < 4 && abs($0.real.minY - f.minY) < 4 && abs($0.real.width - f.width) < 4 }) else { continue }
-                var found: [CGRect] = []
-                var budget = 700
-                walk(aw, 0, cg.real, &found, &budget)
-                results[cg.id] = found.map { r in
-                    let dx = r.minX - cg.real.minX, dy = r.minY - cg.real.minY
-                    let key = Int(dx / 3) &* 7919 &+ Int(dy / 3) &* 104729 &+ Int(r.width / 3) &* 31 &+ cg.id &* 1000003
-                    return Ledge(id: -Int(truncatingIfNeeded: key.magnitude >> 1) - 1, dx: dx, dy: dy, w: r.width)
-                }
-            }
-        }
-        DispatchQueue.main.async { axLedges = results }
-    }
-    static func start() {
-        if !AXIsProcessTrusted() {
-            _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-        }
-        axTrusted = AXIsProcessTrusted()
-        let q = DispatchQueue(label: "snowtop.ax", qos: .utility)
-        Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { _ in q.async { poll() } }
-    }
-    static func openSettings() {
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
     }
 }
 
@@ -450,10 +330,10 @@ final class Shovel {
             guard let p = piles[w.id], ix >= 4, ix < p.count - 4 else { continue }
             let top = w.rect.minY
             if t.y > top - maxPile - 30 && t.y < top + 24 {
-                let surf = top + corner(ix, p.count, w.ledge) - p[ix]
+                let span = driftVerticalSpan(windowTop: top, menuBarH: menuBarH, ix: ix, width: p.count, pileHeight: p[ix])
                 attachedID = w.id
                 attachDX = t.x - w.rect.minX
-                attachDY = min(max(t.y, surf + 4), top + 10) - top
+                attachDY = min(max(t.y, span.upperY + 2), top + 4) - top
                 view.angle = -0.28
                 view.needsDisplay = true
                 free = false
@@ -463,10 +343,10 @@ final class Shovel {
     }
     func update() {
         if attachedID == nil && !dragging && !free,
-           let w = wins.first(where: { !$0.excluded && !$0.ledge && $0.rect.width > 300 && !covered(CGPoint(x: $0.rect.minX + $0.rect.width * 0.75, y: $0.rect.minY + 1), above: $0.zi) }) {
+           let w = wins.first(where: { !$0.excluded && $0.rect.width > 300 && !covered(CGPoint(x: $0.rect.minX + $0.rect.width * 0.62, y: $0.rect.minY + 1), above: $0.zi) }) {
             attachedID = w.id
-            attachDX = w.rect.width * 0.75
-            attachDY = 3
+            attachDX = w.rect.width * 0.62
+            attachDY = 2.5
             view.angle = -0.28
             view.needsDisplay = true
         }
@@ -492,9 +372,9 @@ final class Shovel {
         }
         guard dragging else { return }
         let t = tip
-        let x0 = min(t.x, lastTip?.x ?? t.x) - 5, x1 = max(t.x, lastTip?.x ?? t.x) + 5
+        let x0 = min(t.x, lastTip?.x ?? t.x) - 6, x1 = max(t.x, lastTip?.x ?? t.x) + 6
         lastTip = t
-        for w in wins {
+        for w in wins where !w.excluded {
             guard var p = piles[w.id] else { continue }
             let top = w.rect.minY
             if t.y < top - maxPile - 60 || t.y > top + 40 { continue }
@@ -521,16 +401,25 @@ class SnowView: NSView {
             ctx.addPath(cp); ctx.clip(using: .evenOdd)
         }
         for w in wins where !w.excluded {
-            guard let p = piles[w.id], (p.max() ?? 0) > 0.3 else { continue }
+            guard let p = piles[w.id], (p.max() ?? 0) > 0.25 else { continue }
             ctx.saveGState()
-            ctx.setShadow(offset: CGSize(width: 0, height: 1), blur: 3, color: NSColor(white: 0, alpha: 0.25).cgColor)
-            ctx.setFillColor(NSColor(calibratedRed: 0.97, green: 0.98, blue: 1, alpha: 0.97).cgColor)
-            let x0 = w.rect.minX - origin.x, top = w.rect.minY - origin.y
+            ctx.setShadow(offset: CGSize(width: 0, height: 1), blur: 2.5, color: NSColor(white: 0, alpha: 0.22).cgColor)
+            ctx.setFillColor(NSColor(calibratedRed: 0.97, green: 0.985, blue: 1, alpha: 0.97).cgColor)
+            let x0 = w.rect.minX - origin.x
             let n = p.count, step = 3
             var run: [Int] = []
             func flush() {
                 if run.count > 1 {
-                    let up = run.map { CGPoint(x: x0 + CGFloat($0), y: top + corner($0, n, w.ledge) - p[$0]) }
+                    var up: [CGPoint] = []
+                    var dn: [CGPoint] = []
+                    up.reserveCapacity(run.count)
+                    dn.reserveCapacity(run.count)
+                    for idx in run {
+                        let sp = driftVerticalSpan(windowTop: w.rect.minY, menuBarH: menuBarH, ix: idx, width: n, pileHeight: p[idx])
+                        let lx = x0 + CGFloat(idx)
+                        up.append(CGPoint(x: lx, y: sp.upperY - origin.y))
+                        dn.append(CGPoint(x: lx, y: sp.lowerY - origin.y))
+                    }
                     let path = CGMutablePath()
                     path.move(to: up[0])
                     for k in 1..<up.count {
@@ -538,7 +427,12 @@ class SnowView: NSView {
                         path.addQuadCurve(to: mid, control: up[k-1])
                     }
                     path.addLine(to: up[up.count - 1])
-                    for i in run.reversed() { path.addLine(to: CGPoint(x: x0 + CGFloat(i), y: top + corner(i, n, w.ledge) + 3)) }
+                    path.addLine(to: dn[dn.count - 1])
+                    for k in stride(from: dn.count - 1, to: 0, by: -1) {
+                        let mid = CGPoint(x: (dn[k].x + dn[k-1].x) / 2, y: (dn[k].y + dn[k-1].y) / 2)
+                        path.addQuadCurve(to: mid, control: dn[k])
+                    }
+                    path.addLine(to: dn[0])
                     path.closeSubpath()
                     ctx.addPath(path); ctx.fillPath()
                 }
@@ -547,7 +441,8 @@ class SnowView: NSView {
             var j = 0
             while j < n {
                 let gx = w.rect.minX + CGFloat(j)
-                if p[j] > 0.15 && !covered(CGPoint(x: gx, y: w.rect.minY - 3), above: w.zi) && !covered(CGPoint(x: gx, y: w.rect.minY + 1), above: w.zi) {
+                let sp = driftVerticalSpan(windowTop: w.rect.minY, menuBarH: menuBarH, ix: j, width: n, pileHeight: p[j])
+                if p[j] > 0.15 && !covered(CGPoint(x: gx, y: sp.upperY + 0.5), above: w.zi) && !covered(CGPoint(x: gx, y: sp.lowerY - 0.5), above: w.zi) {
                     run.append(j)
                 } else { flush() }
                 j += step
@@ -571,17 +466,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var item: NSStatusItem!
     var loginItem: NSMenuItem!
     var shovel: Shovel!
-    var ledgeItem: NSMenuItem!
     func applicationDidFinishLaunching(_ n: Notification) {
         setupOverlays()
         shovel = Shovel()
-        AXPoller.start()
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.title = "❄️"
         let m = NSMenu()
-        ledgeItem = m.addItem(withTitle: "Снег на вкладках и кнопках", action: #selector(toggleLedges), keyEquivalent: "")
-        ledgeItem.target = self; ledgeItem.state = ledgesOn ? .on : .off
-        m.addItem(withTitle: "Привязка к вкладкам и панелям (доступ)…", action: #selector(axSettings), keyEquivalent: "").target = self
         m.addItem(withTitle: "Вернуть лопату", action: #selector(resetShovel), keyEquivalent: "s").target = self
         m.addItem(withTitle: "Стереть снег", action: #selector(clear), keyEquivalent: "c").target = self
         m.addItem(.separator())
@@ -634,11 +524,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             overlays.forEach { $0.1.needsDisplay = true; $0.1.displayIfNeeded() }
         }
     }
-    @objc func toggleLedges() {
-        ledgesOn.toggle(); UserDefaults.standard.set(ledgesOn, forKey: "ledgesOn")
-        ledgeItem.state = ledgesOn ? .on : .off
-    }
-    @objc func axSettings() { AXPoller.openSettings() }
     @objc func openSettings() { SettingsWindowController.shared.show() }
     @objc func openBugReport() { BugReportWindowController.shared.show() }
     @objc func resetShovel() { shovel.reset() }

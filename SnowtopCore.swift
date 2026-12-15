@@ -59,44 +59,57 @@ public final class ExclusionStore {
         entries.remove(at: index)
         save()
     }
+}
 
-    public func remove(bundleID: String?, ownerName: String) {
-        let bid = bundleID ?? ""
-        entries.removeAll { e in
-            (!bid.isEmpty && !e.bundleID.isEmpty && e.bundleID == bid) ||
-            (e.name.caseInsensitiveCompare(ownerName) == .orderedSame)
-        }
-        save()
-    }
+// MARK: - Pure geometry helpers (tested)
+
+public let snowCornerRadius: CGFloat = 10
+
+public func windowCornerInset(_ ix: Int, width n: Int) -> CGFloat {
+    let d = CGFloat(min(ix, n - ix))
+    if d >= snowCornerRadius { return 0 }
+    let t = snowCornerRadius - d
+    return snowCornerRadius - (snowCornerRadius * snowCornerRadius - t * t).squareRoot()
+}
+
+/// Computes the vertical interval `(upperY, lowerY)` of the snow drift at column `ix` on a window whose true top is `windowTop`.
+/// - When there is room above the window (`windowTop - menuBarH >= h`), the drift rises upward (`windowTop - h`) and hugs the edge by `2pt` (`windowTop + 2`).
+/// - When the window is flush against `menuBarH`, upward growth stops at `menuBarH` and the excess forms a subtle wavy overhang of at most `~4.6pt` (safely above macOS traffic lights which start at `+5.5..8pt`).
+public func driftVerticalSpan(windowTop: CGFloat, menuBarH: CGFloat, ix: Int, width n: Int, pileHeight h: CGFloat) -> (upperY: CGFloat, lowerY: CGFloat) {
+    let c = windowCornerInset(ix, width: n)
+    let edgeY = windowTop + c
+    let headroom = max(0, edgeY - menuBarH)
+    let upH = min(h, headroom)
+    let squeezed = max(0, h - upH)
+    let edgeFade = min(1, CGFloat(min(ix, n - ix)) / 14.0)
+    let downH = (1.8 + 0.26 * squeezed) * edgeFade
+    return (edgeY - upH, edgeY + downH)
 }
 
 public struct WindowOcclusionBox {
-    public var rect: CGRect
     public var real: CGRect
-    public var ledge: Bool
     public var excluded: Bool
-    public init(rect: CGRect, real: CGRect, ledge: Bool = false, excluded: Bool = false) {
-        self.rect = rect
+    public init(real: CGRect, excluded: Bool = false) {
         self.real = real
-        self.ledge = ledge
         self.excluded = excluded
     }
 }
 
 public func isPointCovered(_ pt: CGPoint, above idx: Int, boxes: [WindowOcclusionBox], maxPile: CGFloat = 10) -> Bool {
     let limit = min(idx, boxes.count)
-    for i in 0..<limit where !boxes[i].ledge {
+    for i in 0..<limit {
+        let topPad: CGFloat = boxes[i].excluded ? (maxPile + 6) : 0
         let r = CGRect(x: boxes[i].real.minX,
-                       y: min(boxes[i].real.minY, boxes[i].rect.minY) - (boxes[i].excluded ? (maxPile + 6) : 0),
+                       y: boxes[i].real.minY - topPad,
                        width: boxes[i].real.width,
-                       height: boxes[i].real.height + (boxes[i].excluded ? (maxPile + 6) : max(0, boxes[i].real.minY - boxes[i].rect.minY)))
+                       height: boxes[i].real.height + topPad)
         if r.contains(pt) { return true }
     }
     return false
 }
 
 public func isFlakeMaskedByExcludedFrontWindow(_ pt: CGPoint, boxes: [WindowOcclusionBox]) -> Bool {
-    for b in boxes where !b.ledge {
+    for b in boxes {
         if b.real.insetBy(dx: -2, dy: -2).contains(pt) {
             return b.excluded
         }
@@ -104,40 +117,24 @@ public func isFlakeMaskedByExcludedFrontWindow(_ pt: CGPoint, boxes: [WindowOccl
     return false
 }
 
-public struct AXElementDump: Equatable {
-    public var role: String
-    public var subrole: String
-    public var frame: CGRect
-    public init(role: String, subrole: String = "", frame: CGRect) {
-        self.role = role
-        self.subrole = subrole
-        self.frame = frame
-    }
-}
+// MARK: - Bug report diagnostics
 
 public struct AppReportDiagnostic {
     public var appName: String
     public var bundleID: String
     public var appVersion: String
     public var windowFrame: CGRect
-    public var axTrusted: Bool
-    public var ledgesOn: Bool
-    public var detectedLedgesCount: Int
-    public var topAXElements: [AXElementDump]
+    public var menuBarHeight: CGFloat
     public var snowtopVersion: String
     public var macOSVersion: String
 
     public init(appName: String, bundleID: String, appVersion: String, windowFrame: CGRect,
-                axTrusted: Bool, ledgesOn: Bool, detectedLedgesCount: Int,
-                topAXElements: [AXElementDump], snowtopVersion: String, macOSVersion: String) {
+                menuBarHeight: CGFloat, snowtopVersion: String, macOSVersion: String) {
         self.appName = appName
         self.bundleID = bundleID
         self.appVersion = appVersion
         self.windowFrame = windowFrame
-        self.axTrusted = axTrusted
-        self.ledgesOn = ledgesOn
-        self.detectedLedgesCount = detectedLedgesCount
-        self.topAXElements = topAXElements
+        self.menuBarHeight = menuBarHeight
         self.snowtopVersion = snowtopVersion
         self.macOSVersion = macOSVersion
     }
@@ -157,23 +154,8 @@ public struct AppReportDiagnostic {
         lines.append("")
         lines.append("### Диагностика приложения")
         lines.append("- **Приложение:** \(appName) (`\(bundleID.isEmpty ? "unknown" : bundleID)`, v\(appVersion.isEmpty ? "?" : appVersion))")
-        lines.append("- **Окно:** `x=\(Int(windowFrame.minX)), y=\(Int(windowFrame.minY)), w=\(Int(windowFrame.width)), h=\(Int(windowFrame.height))`")
+        lines.append("- **Окно:** `x=\(Int(windowFrame.minX)), y=\(Int(windowFrame.minY)), w=\(Int(windowFrame.width)), h=\(Int(windowFrame.height))` (menuBarH=`\(Int(menuBarHeight))`)")
         lines.append("- **Snowtop:** `v\(snowtopVersion)` | macOS `\(macOSVersion)`")
-        lines.append("- **Accessibility:** `trusted=\(axTrusted)`, `ledgesOn=\(ledgesOn)`, `detectedLedges=\(detectedLedgesCount)`")
-        if !topAXElements.isEmpty {
-            lines.append("")
-            lines.append("<details><summary>AX-элементы в верхней части окна (\(topAXElements.count))</summary>")
-            lines.append("")
-            lines.append("```")
-            for el in topAXElements.prefix(35) {
-                let sr = el.subrole.isEmpty ? "" : " (\(el.subrole))"
-                let dx = Int(el.frame.minX - windowFrame.minX)
-                let dy = Int(el.frame.minY - windowFrame.minY)
-                lines.append("\(el.role)\(sr) @ dx=\(dx), dy=\(dy), w=\(Int(el.frame.width)), h=\(Int(el.frame.height))")
-            }
-            lines.append("```")
-            lines.append("</details>")
-        }
         return lines.joined(separator: "\n")
     }
 

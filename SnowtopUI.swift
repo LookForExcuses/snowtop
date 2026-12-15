@@ -72,48 +72,6 @@ func currentOpenTargetApps() -> [RunningTargetApp] {
     return result
 }
 
-func dumpTopAXElements(pid: Int32, windowRect: CGRect) -> [AXElementDump] {
-    guard AXIsProcessTrusted() else { return [] }
-    let app = AXUIElementCreateApplication(pid)
-    AXUIElementSetMessagingTimeout(app, 0.35)
-    _ = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-    guard let axWins = AXPoller.attr(app, kAXWindowsAttribute) as? [AXUIElement] else { return [] }
-    var targetWin: AXUIElement?
-    for aw in axWins {
-        if let f = AXPoller.frame(aw),
-           abs(f.minX - windowRect.minX) < 8 && abs(f.minY - windowRect.minY) < 8 {
-            targetWin = aw; break
-        }
-    }
-    guard let aw = targetWin ?? axWins.first else { return [] }
-    let axWinRect: CGRect
-    if let f = AXPoller.frame(aw) {
-        axWinRect = f
-    } else {
-        axWinRect = windowRect
-    }
-    var dumps: [AXElementDump] = []
-    var budget = 500
-    func walkDump(_ e: AXUIElement, _ depth: Int) {
-        budget -= 1
-        if budget <= 0 || dumps.count >= 40 { return }
-        let role = AXPoller.attr(e, kAXRoleAttribute) as? String ?? ""
-        if role == "AXWebArea" { return }
-        let subrole = AXPoller.attr(e, kAXSubroleAttribute) as? String ?? ""
-        if let f = AXPoller.frame(e) {
-            if f.height > 0 && f.minY > axWinRect.minY + 140 { return }
-            if f.minY >= axWinRect.minY, f.minY <= axWinRect.minY + 120, f.width >= 16, f.height >= 12 {
-                dumps.append(AXElementDump(role: role, subrole: subrole, frame: f))
-            }
-        }
-        if depth >= 8 { return }
-        guard let kids = AXPoller.attr(e, kAXChildrenAttribute) as? [AXUIElement] else { return }
-        for k in kids { walkDump(k, depth + 1) }
-    }
-    walkDump(aw, 0)
-    return dumps
-}
-
 // MARK: - Settings (Exclusions) Window
 final class SettingsWindowController: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     static let shared = SettingsWindowController()
@@ -360,7 +318,7 @@ final class BugReportWindowController: NSObject {
         commentScroll.documentView = commentView
         c.addSubview(commentScroll)
 
-        let diagLbl = NSTextField(labelWithString: "Автоматически собранные данные окна и AX-элементов:")
+        let diagLbl = NSTextField(labelWithString: "Автоматически собранные данные окна:")
         diagLbl.font = .systemFont(ofSize: 11, weight: .medium)
         diagLbl.textColor = .secondaryLabelColor
         diagLbl.frame = NSRect(x: 20, y: 208, width: 500, height: 16)
@@ -419,17 +377,13 @@ final class BugReportWindowController: NSObject {
         let idx = appPopup.indexOfSelectedItem
         guard openApps.indices.contains(idx) else {
             return AppReportDiagnostic(appName: "Unknown", bundleID: "", appVersion: "",
-                                       windowFrame: .zero, axTrusted: AXIsProcessTrusted(),
-                                       ledgesOn: ledgesOn, detectedLedgesCount: 0,
-                                       topAXElements: [], snowtopVersion: appVersion, macOSVersion: osVer)
+                                       windowFrame: .zero, menuBarHeight: menuBarH,
+                                       snowtopVersion: appVersion, macOSVersion: osVer)
         }
         let a = openApps[idx]
-        let ledgesCnt = axLedges[a.windowID]?.count ?? 0
-        let axEls = dumpTopAXElements(pid: a.pid, windowRect: a.windowRect)
         return AppReportDiagnostic(appName: a.name, bundleID: a.bundleID, appVersion: a.appVersion,
-                                   windowFrame: a.windowRect, axTrusted: AXIsProcessTrusted(),
-                                   ledgesOn: ledgesOn, detectedLedgesCount: ledgesCnt,
-                                   topAXElements: axEls, snowtopVersion: appVersion, macOSVersion: osVer)
+                                   windowFrame: a.windowRect, menuBarHeight: menuBarH,
+                                   snowtopVersion: appVersion, macOSVersion: osVer)
     }
 
     private func updateDiagPreview() {
