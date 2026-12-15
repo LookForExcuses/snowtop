@@ -192,6 +192,7 @@ final class ShovelView: NSView {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.translateBy(x: shovelTip.x, y: shovelTip.y)
         ctx.rotate(by: angle)
+        ctx.scaleBy(x: 0.62, y: 0.62)
         ctx.setShadow(offset: CGSize(width: 1, height: -2), blur: 3, color: NSColor(white: 0, alpha: 0.35).cgColor)
         ctx.setStrokeColor(NSColor(calibratedRed: 0.62, green: 0.42, blue: 0.22, alpha: 1).cgColor)
         ctx.setLineWidth(4); ctx.setLineCap(.round)
@@ -235,6 +236,7 @@ final class Shovel {
     var attachedID: Int? = nil
     var attachDX: CGFloat = 0, attachDY: CGFloat = 0
     var lastTip: CGPoint? = nil
+    var free = false
 
     init() {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 120, height: 130), styleMask: .borderless, backing: .buffered, defer: false)
@@ -243,7 +245,7 @@ final class Shovel {
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         view = ShovelView(frame: NSRect(x: 0, y: 0, width: 120, height: 130))
         window.contentView = view
-        view.onGrab = { [weak self] in self?.dragging = true; self?.attachedID = nil; self?.lastTip = nil }
+        view.onGrab = { [weak self] in self?.dragging = true; self?.free = true; self?.attachedID = nil; self?.lastTip = nil }
         view.onRelease = { [weak self] in self?.release() }
         reset()
         window.orderFrontRegardless()
@@ -252,7 +254,7 @@ final class Shovel {
         let f = NSScreen.screens.first?.frame ?? .zero
         place(tip: CGPoint(x: f.maxX - 90, y: f.height - 140))
         view.angle = 0.0; view.needsDisplay = true
-        attachedID = nil
+        attachedID = nil; free = false
     }
     var tip: CGPoint {
         CGPoint(x: window.frame.minX + shovelTip.x, y: primaryHeight() - (window.frame.minY + shovelTip.y))
@@ -275,18 +277,33 @@ final class Shovel {
                 attachDY = min(max(t.y, surf + 4), top + 10) - top
                 view.angle = -0.28
                 view.needsDisplay = true
+                free = false
                 return
             }
         }
     }
     func update() {
+        if attachedID == nil && !dragging && !free, let w = wins.first(where: { $0.rect.width > 300 && $0.rect.minY > 20 }) ?? wins.first(where: { $0.rect.width > 300 }) {
+            attachedID = w.id
+            attachDX = w.rect.width * 0.75
+            attachDY = 5
+            view.angle = -0.28
+            view.needsDisplay = true
+        }
+        if let id = attachedID, !dragging, let w = wins.first(where: { $0.id == id }), var p = piles[w.id] {
+            let c = Int(attachDX)
+            for j in max(1, c - 14)..<min(p.count - 1, c + 15) {
+                p[j] = max(p[j], 4.5 * exp(-CGFloat((j - c) * (j - c)) / 50))
+            }
+            piles[w.id] = p
+        }
         if let id = attachedID, !dragging {
             guard let w = wins.first(where: { $0.id == id }) else { attachedID = nil; view.angle = 0; view.needsDisplay = true; return }
             place(tip: CGPoint(x: w.rect.minX + attachDX, y: w.rect.minY + attachDY))
         }
         guard dragging else { return }
         let t = tip
-        let x0 = min(t.x, lastTip?.x ?? t.x) - 14, x1 = max(t.x, lastTip?.x ?? t.x) + 14
+        let x0 = min(t.x, lastTip?.x ?? t.x) - 9, x1 = max(t.x, lastTip?.x ?? t.x) + 9
         lastTip = t
         for w in wins {
             guard var p = piles[w.id] else { continue }
