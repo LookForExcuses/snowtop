@@ -41,7 +41,7 @@ func refreshWindows() {
         out.append(Win(id: id, rect: r, pid: (w[kCGWindowOwnerPID as String] as? Int32) ?? 0, real: CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0), ledge: false, zi: out.count))
     }
     axLock.lock(); axSnapshot = out.map { ($0.id, $0.pid, $0.real) }; axLock.unlock()
-    if axTrusted {
+    if axTrusted && ledgesOn {
         for w in out {
             for l in axLedges[w.id] ?? [] {
                 let r = CGRect(x: w.real.minX + l.dx, y: w.real.minY + l.dy, width: l.w, height: 6)
@@ -103,7 +103,7 @@ func covered(_ pt: CGPoint, above idx: Int) -> Bool {
 func deposit(_ w: Win, _ ix: Int, _ r: CGFloat, _ p: inout [CGFloat]) {
     let inc = r * 0.35
     let edge = max(3, min(24, CGFloat(p.count) / 3))
-    let top = maxPile * (w.ledge ? 0.45 : 1)
+    let top = maxPile * (w.ledge ? 0.55 : 1)
     for d in -16...16 {
         let j = ix + d
         if j >= 1 && j < p.count - 1 {
@@ -253,6 +253,8 @@ enum Updater {
 
 // MARK: - Accessibility ledges
 var axTrusted = false
+let ledgeBand: CGFloat = 64
+var ledgesOn = UserDefaults.standard.object(forKey: "ledgesOn") as? Bool ?? true
 enum AXPoller {
     static let ledgeRoles: Set<String> = ["AXRadioButton", "AXTextField", "AXSearchField", "AXComboBox", "AXButton", "AXPopUpButton", "AXMenuButton", "AXTabGroup", "AXCheckBox", "AXSegmentedControl"]
     static func attr(_ e: AXUIElement, _ n: String) -> CFTypeRef? {
@@ -271,8 +273,8 @@ enum AXPoller {
         let role = attr(e, kAXRoleAttribute) as? String ?? ""
         if role == "AXWebArea" { return }
         if let f = frame(e) {
-            if f.height > 0 && f.minY > real.minY + 190 { return }
-            if ledgeRoles.contains(role), f.minY >= real.minY + 6, f.minY <= real.minY + 170, f.width >= 24, f.width <= real.width * 0.8, f.height >= 16,
+            if f.height > 0 && f.minY > real.minY + ledgeBand + 30 { return }
+            if ledgeRoles.contains(role), f.minY >= real.minY + 6, f.minY <= real.minY + ledgeBand, f.width >= 24, f.width <= real.width * 0.8, f.height >= 16,
                f.minX >= real.minX, f.maxX <= real.maxX {
                 let dup = out.contains { abs($0.minY - f.minY) < 3 && min($0.maxX, f.maxX) - max($0.minX, f.minX) > f.width * 0.5 }
                 if !dup { out.append(f) }
@@ -523,6 +525,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var item: NSStatusItem!
     var loginItem: NSMenuItem!
     var shovel: Shovel!
+    var ledgeItem: NSMenuItem!
     func applicationDidFinishLaunching(_ n: Notification) {
         setupOverlays()
         shovel = Shovel()
@@ -530,6 +533,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.title = "❄️"
         let m = NSMenu()
+        ledgeItem = m.addItem(withTitle: "Снег на вкладках и кнопках", action: #selector(toggleLedges), keyEquivalent: "")
+        ledgeItem.target = self; ledgeItem.state = ledgesOn ? .on : .off
         m.addItem(withTitle: "Привязка к вкладкам и панелям (доступ)…", action: #selector(axSettings), keyEquivalent: "").target = self
         m.addItem(withTitle: "Вернуть лопату", action: #selector(resetShovel), keyEquivalent: "s").target = self
         m.addItem(withTitle: "Стереть снег", action: #selector(clear), keyEquivalent: "c").target = self
@@ -578,6 +583,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         } else if moved {
             overlays.forEach { $0.1.needsDisplay = true; $0.1.displayIfNeeded() }
         }
+    }
+    @objc func toggleLedges() {
+        ledgesOn.toggle(); UserDefaults.standard.set(ledgesOn, forKey: "ledgesOn")
+        ledgeItem.state = ledgesOn ? .on : .off
     }
     @objc func axSettings() { AXPoller.openSettings() }
     @objc func resetShovel() { shovel.reset() }
