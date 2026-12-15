@@ -86,8 +86,20 @@ public struct WindowOcclusionBox {
 public func isPointCovered(_ pt: CGPoint, above idx: Int, boxes: [WindowOcclusionBox], maxPile: CGFloat = 10) -> Bool {
     let limit = min(idx, boxes.count)
     for i in 0..<limit where !boxes[i].ledge {
-        let r = boxes[i].excluded ? boxes[i].real.insetBy(dx: 0, dy: -(maxPile + 6)) : boxes[i].rect
+        let r = CGRect(x: boxes[i].real.minX,
+                       y: min(boxes[i].real.minY, boxes[i].rect.minY) - (boxes[i].excluded ? (maxPile + 6) : 0),
+                       width: boxes[i].real.width,
+                       height: boxes[i].real.height + (boxes[i].excluded ? (maxPile + 6) : max(0, boxes[i].real.minY - boxes[i].rect.minY)))
         if r.contains(pt) { return true }
+    }
+    return false
+}
+
+public func isFlakeMaskedByExcludedFrontWindow(_ pt: CGPoint, boxes: [WindowOcclusionBox]) -> Bool {
+    for b in boxes where !b.ledge {
+        if b.real.insetBy(dx: -2, dy: -2).contains(pt) {
+            return b.excluded
+        }
     }
     return false
 }

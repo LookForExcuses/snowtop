@@ -103,8 +103,20 @@ func corner(_ ix: Int, _ n: Int, _ led: Bool = false) -> CGFloat {
 func covered(_ pt: CGPoint, above idx: Int) -> Bool {
     let limit = min(idx, wins.count)
     for i in 0..<limit where !wins[i].ledge {
-        let r = wins[i].excluded ? wins[i].real.insetBy(dx: 0, dy: -(maxPile + 6)) : wins[i].rect
+        let w = wins[i]
+        let topPad: CGFloat = w.excluded ? (maxPile + 6) : 0
+        let minY = min(w.real.minY, w.rect.minY) - topPad
+        let r = CGRect(x: w.real.minX, y: minY, width: w.real.width, height: w.real.maxY - minY)
         if r.contains(pt) { return true }
+    }
+    return false
+}
+
+func isFlakeOverExcludedFrontWindow(_ pt: CGPoint) -> Bool {
+    for w in wins where !w.ledge {
+        if w.real.insetBy(dx: -2, dy: -2).contains(pt) {
+            return w.excluded
+        }
     }
     return false
 }
@@ -130,8 +142,11 @@ func step(_ bounds: CGRect) {
                             vy: 0.6 + r * 0.35, ph: .random(in: 0...6.28), sw: .random(in: 0.2...0.7)))
     }
     for w in wins.prefix(8) where !w.ledge && !w.excluded && CGFloat.random(in: 0..<1) < 0.5 * min(1, w.rect.width / 1500) {
-        let pt = CGPoint(x: CGFloat.random(in: (w.rect.minX + 2)...(w.rect.maxX - 2)), y: w.rect.minY - CGFloat.random(in: 12...90))
-        if pt.y >= bounds.minY && !wins.contains(where: { !$0.ledge && $0.rect.contains(pt) }) {
+        let spawnMinY = max(bounds.minY, w.rect.minY - 90)
+        let spawnMaxY = w.rect.minY - 12
+        guard spawnMinY < spawnMaxY else { continue }
+        let pt = CGPoint(x: CGFloat.random(in: (w.rect.minX + 2)...(w.rect.maxX - 2)), y: CGFloat.random(in: spawnMinY...spawnMaxY))
+        if !covered(pt, above: w.zi) {
             let r = CGFloat.random(in: 1.2...3.6)
             flakes.append(Flake(x: pt.x, y: pt.y, r: r, vy: 0.6 + r * 0.35, ph: .random(in: 0...6.28), sw: .random(in: 0.2...0.7)))
         }
@@ -169,21 +184,27 @@ func step(_ bounds: CGRect) {
             continue
         }
         for w in wins where !w.ledge {
-            let top = w.rect.minY
+            guard f.x >= w.real.minX, f.x <= w.real.maxX else { continue }
             if w.excluded {
-                if f.y >= w.real.minY && f.y <= w.real.maxY && f.x >= w.real.minX && f.x <= w.real.maxX { continue outer }
+                if f.y >= w.real.minY && f.y <= w.real.maxY { continue outer }
                 continue
             }
+            let top = w.rect.minY
             let ix = Int(f.x - w.rect.minX)
-            guard f.x > w.rect.minX + 2, f.x < w.rect.maxX - 2, ix >= 0, var p = piles[w.id], ix < p.count else { continue }
-            let surf = top + corner(ix, p.count) - p[ix]
-            if py <= surf && f.y >= surf {
-                if covered(CGPoint(x: f.x, y: top + 1), above: w.zi) { continue }
-                deposit(w, ix, f.r, &p)
-                piles[w.id] = p
-                continue outer
+            if f.x > w.rect.minX + 2, f.x < w.rect.maxX - 2, ix >= 0, var p = piles[w.id], ix < p.count {
+                let surf = top + corner(ix, p.count) - p[ix]
+                if py <= surf && f.y >= surf {
+                    if covered(CGPoint(x: f.x, y: top + 1), above: w.zi) { continue }
+                    deposit(w, ix, f.r, &p)
+                    piles[w.id] = p
+                    continue outer
+                }
+                // Flake is in the top gap of a menu-docked front window (e.g. y=33..45): keep falling onto THIS window, don't let background windows eat it
+                if f.y >= w.real.minY && f.y < surf && !covered(CGPoint(x: f.x, y: top + 1), above: w.zi) {
+                    break
+                }
             }
-            if f.y > top + 3 && f.y < w.rect.maxY && f.x > w.rect.minX && f.x < w.rect.maxX { continue outer }
+            if f.y > top + 3 && f.y < w.rect.maxY { continue outer }
         }
         alive.append(f)
     }
@@ -538,7 +559,7 @@ class SnowView: NSView {
         ctx.setShadow(offset: .zero, blur: 2, color: NSColor(white: 0, alpha: 0.3).cgColor)
         for f in flakes {
             let pt = CGPoint(x: f.x, y: f.y)
-            if wins.contains(where: { $0.excluded && $0.real.insetBy(dx: -2, dy: -2).contains(pt) }) { continue }
+            if isFlakeOverExcludedFrontWindow(pt) { continue }
             let r = f.r
             ctx.fillEllipse(in: CGRect(x: f.x - origin.x - r, y: f.y - origin.y - r, width: r * 2, height: r * 2))
         }

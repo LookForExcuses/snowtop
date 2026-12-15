@@ -81,6 +81,20 @@ struct TestRunner {
         expect(isPointCovered(CGPoint(x: 500, y: 42), above: 1, boxes: boxes, maxPile: 10), "excluded Dia hides Antigravity drift behind it")
         expect(isPointCovered(CGPoint(x: 500, y: 46), above: 1, boxes: boxes, maxPile: 10), "excluded Dia hides Antigravity top edge behind it")
         expect(!isPointCovered(CGPoint(x: 500, y: 42), above: 0, boxes: boxes, maxPile: 10), "front window itself is not covered")
+        expect(isFlakeMaskedByExcludedFrontWindow(CGPoint(x: 500, y: 200), boxes: boxes), "flakes over front excluded Dia are hidden")
+
+        // 4. Non-excluded Spotify in front of excluded fullscreen Dia: flakes and drifts MUST be visible!
+        let spotifyFrontBoxes = [
+            WindowOcclusionBox(rect: agRect, real: diaReal, ledge: false, excluded: false), // Spotify front (zi=0)
+            WindowOcclusionBox(rect: diaReal, real: diaReal, ledge: false, excluded: true)  // Excluded Dia behind (zi=1)
+        ]
+        expect(!isFlakeMaskedByExcludedFrontWindow(CGPoint(x: 500, y: 200), boxes: spotifyFrontBoxes), "flakes over front Spotify must NOT be hidden by background excluded Dia")
+        expect(!isFlakeMaskedByExcludedFrontWindow(CGPoint(x: 500, y: 38), boxes: spotifyFrontBoxes), "flakes falling in top band y=33..45 over front Spotify must NOT be hidden")
+        expect(!isPointCovered(CGPoint(x: 500, y: 44), above: 0, boxes: spotifyFrontBoxes, maxPile: 10), "front Spotify drift is not covered by background Dia")
+
+        // 5. Background window ledges (e.g. AI Unlocker buttons at y=200) must be hidden behind ANY fullscreen window (excluded or not)
+        expect(isPointCovered(CGPoint(x: 500, y: 200), above: 1, boxes: boxes, maxPile: 10), "background ledges hidden behind excluded Dia")
+        expect(isPointCovered(CGPoint(x: 500, y: 200), above: 1, boxes: spotifyFrontBoxes, maxPile: 10), "background ledges hidden behind Spotify")
 
         print("ALL TESTS PASSED")
     }
