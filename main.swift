@@ -302,7 +302,7 @@ enum AXPoller {
                 results[cg.id] = found.map { r in
                     let dx = r.minX - cg.real.minX, dy = r.minY - cg.real.minY
                     let key = Int(dx / 3) &* 7919 &+ Int(dy / 3) &* 104729 &+ Int(r.width / 3) &* 31 &+ cg.id &* 1000003
-                    return Ledge(id: -abs(key) - 1, dx: dx, dy: dy, w: r.width)
+                    return Ledge(id: -Int(truncatingIfNeeded: key.magnitude >> 1) - 1, dx: dx, dy: dy, w: r.width)
                 }
             }
         }
@@ -434,10 +434,11 @@ final class Shovel {
         }
         if let id = attachedID, !dragging, let w = wins.first(where: { $0.id == id }), var p = piles[w.id] {
             let c = Int(attachDX)
-            for j in max(1, c - 14)..<min(p.count - 1, c + 15) {
-                p[j] = max(p[j], 3 * exp(-CGFloat((j - c) * (j - c)) / 30))
+            let lo = max(1, c - 14), hi = min(p.count - 1, c + 15)
+            if lo < hi {
+                for j in lo..<hi { p[j] = max(p[j], 3 * exp(-CGFloat((j - c) * (j - c)) / 30)) }
+                piles[w.id] = p
             }
-            piles[w.id] = p
         }
         if let id = attachedID, !dragging {
             guard let w = wins.first(where: { $0.id == id }) else { attachedID = nil; view.angle = 0; view.needsDisplay = true; return }
