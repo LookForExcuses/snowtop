@@ -20,6 +20,7 @@ Requires macOS 13+. Apple Silicon and Intel.
 ## Use
 
 Menu bar icon ❄️:
+- **Лопата** – a small shovel on screen: drag it anywhere, scrape snow off a window, release it near snow to stick it in
 - **Стереть снег** – clear all drifts
 - **Запускать при входе** – launch at login
 - **Проверить обновления** – update in place

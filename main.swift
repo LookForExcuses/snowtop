@@ -7,7 +7,7 @@ let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? 
 struct Flake { var x: CGFloat; var y: CGFloat; var r: CGFloat; var vy: CGFloat; var ph: CGFloat; var sw: CGFloat }
 struct Win { var id: Int; var rect: CGRect }
 
-let maxPile: CGFloat = 16
+let maxPile: CGFloat = 10
 var piles: [Int: [CGFloat]] = [:]
 var flakes: [Flake] = []
 var wins: [Win] = []
@@ -35,8 +35,12 @@ func refreshWindows() {
     for k in piles.keys where !ids.contains(k) { piles[k] = nil }
     for w in out {
         let n = Int(w.rect.width)
-        if var p = piles[w.id] {
-            if p.count != n { p = (0..<n).map { $0 < p.count ? p[$0] : 0 }; piles[w.id] = p }
+        if let p = piles[w.id] {
+            if p.count != n {
+                let ratio = CGFloat(p.count) / CGFloat(n)
+                let gain = n < p.count ? min(ratio, 4) : 1
+                piles[w.id] = (0..<n).map { p[min(p.count - 1, Int(CGFloat($0) * ratio))] * gain }
+            }
         } else { piles[w.id] = [CGFloat](repeating: 0, count: n) }
     }
 }
@@ -88,7 +92,7 @@ func step(_ bounds: CGRect) {
                     let j = ix + d
                     if j >= 1 && j < p.count - 1 {
                         let cap = maxPile * min(1, CGFloat(min(j, p.count - j)) / 24)
-                        p[j] = min(cap, p[j] + inc * exp(-CGFloat(d * d) / 72))
+                        if p[j] < cap { p[j] = min(cap, p[j] + inc * exp(-CGFloat(d * d) / 72)) }
                     }
                 }
                 piles[w.id] = p
@@ -174,6 +178,131 @@ enum Updater {
     }
 }
 
+
+// MARK: - Shovel
+let primaryHeight = { NSScreen.screens.first?.frame.height ?? 0 }
+let shovelTip = CGPoint(x: 60, y: 14)
+
+final class ShovelView: NSView {
+    var angle: CGFloat = 0.0
+    var onGrab: (() -> Void)?
+    var onRelease: (() -> Void)?
+    var dragOffset = CGPoint.zero
+    override func draw(_ dirty: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        ctx.translateBy(x: shovelTip.x, y: shovelTip.y)
+        ctx.rotate(by: angle)
+        ctx.setShadow(offset: CGSize(width: 1, height: -2), blur: 3, color: NSColor(white: 0, alpha: 0.35).cgColor)
+        ctx.setStrokeColor(NSColor(calibratedRed: 0.62, green: 0.42, blue: 0.22, alpha: 1).cgColor)
+        ctx.setLineWidth(4); ctx.setLineCap(.round)
+        ctx.move(to: CGPoint(x: 0, y: 20)); ctx.addLine(to: CGPoint(x: 0, y: 86)); ctx.strokePath()
+        ctx.setStrokeColor(NSColor(calibratedWhite: 0.2, alpha: 1).cgColor)
+        ctx.setLineWidth(3.5)
+        ctx.addPath(CGPath(roundedRect: CGRect(x: -8, y: 80, width: 16, height: 14), cornerWidth: 6, cornerHeight: 6, transform: nil)); ctx.strokePath()
+        let blade = CGMutablePath()
+        blade.move(to: CGPoint(x: -13, y: 0)); blade.addLine(to: CGPoint(x: 13, y: 0))
+        blade.addLine(to: CGPoint(x: 13, y: 16)); blade.addQuadCurve(to: CGPoint(x: 4, y: 26), control: CGPoint(x: 13, y: 24))
+        blade.addLine(to: CGPoint(x: -4, y: 26)); blade.addQuadCurve(to: CGPoint(x: -13, y: 16), control: CGPoint(x: -13, y: 24))
+        blade.closeSubpath()
+        ctx.setFillColor(NSColor(calibratedRed: 0.24, green: 0.52, blue: 0.86, alpha: 1).cgColor)
+        ctx.addPath(blade); ctx.fillPath()
+        ctx.setShadow(offset: .zero, blur: 0, color: nil)
+        ctx.setStrokeColor(NSColor(calibratedRed: 0.12, green: 0.3, blue: 0.6, alpha: 1).cgColor)
+        ctx.setLineWidth(1.5); ctx.addPath(blade); ctx.strokePath()
+        ctx.setFillColor(NSColor(white: 1, alpha: 0.35).cgColor)
+        ctx.fill(CGRect(x: -10, y: 3, width: 4, height: 12))
+    }
+    override func mouseDown(with e: NSEvent) {
+        guard let w = window else { return }
+        let m = NSEvent.mouseLocation
+        dragOffset = CGPoint(x: m.x - w.frame.minX, y: m.y - w.frame.minY)
+        angle = 0; needsDisplay = true
+        onGrab?()
+    }
+    override func mouseDragged(with e: NSEvent) {
+        guard let w = window else { return }
+        let m = NSEvent.mouseLocation
+        w.setFrameOrigin(NSPoint(x: m.x - dragOffset.x, y: m.y - dragOffset.y))
+    }
+    override func mouseUp(with e: NSEvent) { onRelease?() }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+final class Shovel {
+    let window: NSWindow
+    let view: ShovelView
+    var dragging = false
+    var attachedID: Int? = nil
+    var attachDX: CGFloat = 0, attachDY: CGFloat = 0
+    var lastTip: CGPoint? = nil
+
+    init() {
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 120, height: 130), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isOpaque = false; window.backgroundColor = .clear; window.hasShadow = false
+        window.level = NSWindow.Level(rawValue: 27)
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        view = ShovelView(frame: NSRect(x: 0, y: 0, width: 120, height: 130))
+        window.contentView = view
+        view.onGrab = { [weak self] in self?.dragging = true; self?.attachedID = nil; self?.lastTip = nil }
+        view.onRelease = { [weak self] in self?.release() }
+        reset()
+        window.orderFrontRegardless()
+    }
+    func reset() {
+        let f = NSScreen.screens.first?.frame ?? .zero
+        place(tip: CGPoint(x: f.maxX - 90, y: f.height - 140))
+        view.angle = 0.0; view.needsDisplay = true
+        attachedID = nil
+    }
+    var tip: CGPoint {
+        CGPoint(x: window.frame.minX + shovelTip.x, y: primaryHeight() - (window.frame.minY + shovelTip.y))
+    }
+    func place(tip t: CGPoint) {
+        window.setFrameOrigin(NSPoint(x: t.x - shovelTip.x, y: primaryHeight() - t.y - shovelTip.y))
+    }
+    func release() {
+        dragging = false
+        lastTip = nil
+        let t = tip
+        for w in wins {
+            let ix = Int(t.x - w.rect.minX)
+            guard let p = piles[w.id], ix >= 4, ix < p.count - 4 else { continue }
+            let top = w.rect.minY
+            if t.y > top - maxPile - 30 && t.y < top + 24 {
+                let surf = top + corner(ix, p.count) - p[ix]
+                attachedID = w.id
+                attachDX = t.x - w.rect.minX
+                attachDY = min(max(t.y, surf + 4), top + 10) - top
+                view.angle = -0.28
+                view.needsDisplay = true
+                return
+            }
+        }
+    }
+    func update() {
+        if let id = attachedID, !dragging {
+            guard let w = wins.first(where: { $0.id == id }) else { attachedID = nil; view.angle = 0; view.needsDisplay = true; return }
+            place(tip: CGPoint(x: w.rect.minX + attachDX, y: w.rect.minY + attachDY))
+        }
+        guard dragging else { return }
+        let t = tip
+        let x0 = min(t.x, lastTip?.x ?? t.x) - 14, x1 = max(t.x, lastTip?.x ?? t.x) + 14
+        lastTip = t
+        for w in wins {
+            guard var p = piles[w.id] else { continue }
+            let top = w.rect.minY
+            if t.y < top - maxPile - 60 || t.y > top + 40 { continue }
+            let keep = max(0, top - t.y)
+            var changed = false
+            for j in 0..<p.count {
+                let gx = w.rect.minX + CGFloat(j)
+                if gx >= x0 && gx <= x1 && p[j] > keep + 0.01 { p[j] = keep; changed = true }
+            }
+            if changed { piles[w.id] = p }
+        }
+    }
+}
+
 class SnowView: NSView {
     var origin = CGPoint.zero
     override var isFlipped: Bool { true }
@@ -227,11 +356,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var overlays: [(NSWindow, SnowView)] = []
     var item: NSStatusItem!
     var loginItem: NSMenuItem!
+    var shovel: Shovel!
     func applicationDidFinishLaunching(_ n: Notification) {
         setupOverlays()
+        shovel = Shovel()
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.title = "❄️"
         let m = NSMenu()
+        m.addItem(withTitle: "Вернуть лопату", action: #selector(resetShovel), keyEquivalent: "s").target = self
         m.addItem(withTitle: "Стереть снег", action: #selector(clear), keyEquivalent: "c").target = self
         loginItem = m.addItem(withTitle: "Запускать при входе", action: #selector(toggleLogin), keyEquivalent: "")
         loginItem.target = self
@@ -268,7 +400,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         guard let first = overlays.first else { return }
         let prev = wins.map { $0.rect }
         refreshWindows()
-        let moved = prev != wins.map { $0.rect }
+        shovel?.update()
+        let moved = prev != wins.map { $0.rect } || (shovel?.dragging ?? false)
         tickN += 1
         if tickN % 2 == 0 {
             let all = overlays.map { CGRect(origin: $0.1.origin, size: $0.1.bounds.size) }
@@ -278,6 +411,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             overlays.forEach { $0.1.needsDisplay = true; $0.1.displayIfNeeded() }
         }
     }
+    @objc func resetShovel() { shovel.reset() }
     @objc func clear() { for k in piles.keys { piles[k] = [CGFloat](repeating: 0, count: piles[k]!.count) } }
     @objc func manualUpdate() { Updater.check(silent: false) }
     @objc func toggleLogin() {
