@@ -43,6 +43,12 @@ public final class SnowPreferences: ObservableObject {
     @Published public var showShovel: Bool {
         didSet { defaults.set(showShovel, forKey: "snow.showShovel") }
     }
+    @Published public var showSnowman: Bool {
+        didSet { defaults.set(showSnowman, forKey: "snow.showSnowman") }
+    }
+    @Published public var dockSnow: Bool {
+        didSet { defaults.set(dockSnow, forKey: "snow.dockSnow") }
+    }
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -54,6 +60,8 @@ public final class SnowPreferences: ObservableObject {
         let savedWind = defaults.object(forKey: "snow.wind") as? Double ?? 0
         self.wind = min(1.2, max(-1.2, savedWind))
         self.showShovel = defaults.object(forKey: "snow.showShovel") as? Bool ?? true
+        self.showSnowman = defaults.object(forKey: "snow.showSnowman") as? Bool ?? true
+        self.dockSnow = defaults.object(forKey: "snow.dockSnow") as? Bool ?? true
     }
 
     public func resetWeather() {
@@ -62,6 +70,8 @@ public final class SnowPreferences: ObservableObject {
         maxDrift = 10
         wind = 0
         showShovel = true
+        showSnowman = true
+        dockSnow = true
     }
 }
 
@@ -125,27 +135,76 @@ public final class ExclusionStore: ObservableObject {
     }
 }
 
-// MARK: - Pure geometry helpers (tested)
+// MARK: - Pure geometry & Dock visibility helpers (tested)
 
 public let snowCornerRadius: CGFloat = 10
+public let dockCornerRadius: CGFloat = 20
 
-public func windowCornerInset(_ ix: Int, width n: Int) -> CGFloat {
+public func windowCornerInset(_ ix: Int, width n: Int, radius: CGFloat = snowCornerRadius) -> CGFloat {
     let d = CGFloat(min(ix, n - ix))
-    if d >= snowCornerRadius { return 0 }
-    let t = snowCornerRadius - d
-    return snowCornerRadius - (snowCornerRadius * snowCornerRadius - t * t).squareRoot()
+    if d >= radius { return 0 }
+    let t = radius - d
+    return radius - (radius * radius - t * t).squareRoot()
 }
 
-/// Computes the vertical interval `(upperY, lowerY)` of the snow drift at column `ix` on a window whose true top is `windowTop`.
-public func driftVerticalSpan(windowTop: CGFloat, menuBarH: CGFloat, ix: Int, width n: Int, pileHeight h: CGFloat) -> (upperY: CGFloat, lowerY: CGFloat) {
-    let c = windowCornerInset(ix, width: n)
+/// Computes the vertical interval `(upperY, lowerY)` of the snow drift at column `ix`.
+/// When `isDock` is true, uses the larger rounded Dock capsule radius (`~20pt`) and wraps smoothly down both rounded ends of the Dock.
+public func driftVerticalSpan(
+    windowTop: CGFloat,
+    menuBarH: CGFloat,
+    ix: Int,
+    width n: Int,
+    pileHeight h: CGFloat,
+    isDock: Bool = false
+) -> (upperY: CGFloat, lowerY: CGFloat) {
+    let rad = isDock ? dockCornerRadius : snowCornerRadius
+    let c = windowCornerInset(ix, width: n, radius: rad)
     let edgeY = windowTop + c
     let headroom = max(0, edgeY - menuBarH)
     let upH = min(h, headroom)
     let squeezed = max(0, h - upH)
-    let edgeFade = min(1, CGFloat(min(ix, n - ix)) / 14.0)
-    let downH = (1.8 + 0.26 * squeezed) * edgeFade
-    return (edgeY - upH, edgeY + downH)
+    let d = CGFloat(min(ix, n - ix))
+    if isDock {
+        // Smooth wrap around the rounded left/right ends of the Dock capsule
+        let endCap = min(1, d / 5.0)
+        let cornerWrap = d < rad ? (1.0 - d / rad) * min(h * 0.55, 5.5) : 0
+        let downH = (2.2 + cornerWrap) * endCap
+        return (edgeY - upH, edgeY + downH)
+    } else {
+        let edgeFade = min(1, d / 14.0)
+        let downH = (1.8 + 0.26 * squeezed) * edgeFade
+        return (edgeY - upH, edgeY + downH)
+    }
+}
+
+/// Determines whether snow on the macOS Dock should be active:
+/// - Active when all app windows are hidden (`appWindowRects.isEmpty`) or only non-maximized windows are open without overlapping the Dock.
+/// - Immediately cleared (`false`) when the Dock is hidden (`bottomInset < 32`), when any window is fullscreen / maximized (`>= 85%` of workspace width & height), or when any window overlaps the Dock area.
+public func shouldShowDockSnow(
+    screenSize: CGSize,
+    menuBarH: CGFloat,
+    bottomInset: CGFloat,
+    dockRect: CGRect,
+    appWindowRects: [CGRect]
+) -> Bool {
+    guard bottomInset >= 32, dockRect.width >= 120, dockRect.height >= 36 else { return false }
+    let workW = screenSize.width
+    let workH = max(1, screenSize.height - menuBarH - bottomInset)
+    for r in appWindowRects {
+        // Fullscreen window
+        if r.width >= screenSize.width * 0.95 && r.height >= screenSize.height * 0.95 {
+            return false
+        }
+        // Fully expanded / maximized window filling the desktop workspace
+        if r.width >= workW * 0.85 && r.height >= workH * 0.85 {
+            return false
+        }
+        // Window overlapping or touching the Dock capsule
+        if r.maxY >= dockRect.minY - 10 && r.maxX > dockRect.minX + 8 && r.minX < dockRect.maxX - 8 {
+            return false
+        }
+    }
+    return true
 }
 
 public struct WindowOcclusionBox {

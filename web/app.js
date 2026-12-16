@@ -1,13 +1,29 @@
 (() => {
   'use strict';
 
-  // 1. Theme switcher (Day / Night)
+  const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function trackEvent(name, props) {
+    if (typeof window.va === 'function') {
+      try {
+        window.va('event', { name, data: props || {} });
+      } catch (_) {}
+    }
+  }
+
+  document.querySelectorAll('a[download]').forEach((link) => {
+    link.addEventListener('click', () => {
+      trackEvent('download_mac_zip', { location: link.classList.contains('nav-cta') ? 'navbar' : 'page' });
+    });
+  });
+
+  // 1. Theme toggle (Night / Day)
   const htmlEl = document.documentElement;
   const themeBtn = document.getElementById('theme-toggle');
   const themeLabel = document.getElementById('theme-label');
 
-  function applyTheme(theme) {
-    const next = theme === 'day' ? 'day' : 'night';
+  function setTheme(mode) {
+    const next = mode === 'day' ? 'day' : 'night';
     htmlEl.setAttribute('data-theme', next);
     if (themeBtn && themeLabel) {
       const isDay = next === 'day';
@@ -19,25 +35,24 @@
     } catch (_) {}
   }
 
-  let initialTheme = 'night';
+  let savedTheme = 'night';
   try {
-    const saved = localStorage.getItem('snowtop-theme');
-    if (saved === 'day' || saved === 'night') initialTheme = saved;
+    const t = localStorage.getItem('snowtop-theme');
+    if (t === 'day' || t === 'night') savedTheme = t;
   } catch (_) {}
-  applyTheme(initialTheme);
+  setTheme(savedTheme);
 
   if (themeBtn) {
     themeBtn.addEventListener('click', () => {
-      const cur = htmlEl.getAttribute('data-theme');
-      applyTheme(cur === 'day' ? 'night' : 'day');
+      setTheme(htmlEl.getAttribute('data-theme') === 'day' ? 'night' : 'day');
     });
   }
 
-  // 2. Mobile navigation drawer (Escape & click handling)
+  // 2. Mobile drawer
   const mobileBtn = document.getElementById('mobile-menu-btn');
   const mobileDrawer = document.getElementById('mobile-drawer');
 
-  function setMobileMenu(open) {
+  function setDrawer(open) {
     if (!mobileBtn || !mobileDrawer) return;
     mobileBtn.setAttribute('aria-expanded', String(open));
     mobileDrawer.hidden = !open;
@@ -45,338 +60,701 @@
 
   if (mobileBtn && mobileDrawer) {
     mobileBtn.addEventListener('click', () => {
-      const open = mobileBtn.getAttribute('aria-expanded') === 'true';
-      setMobileMenu(!open);
+      setDrawer(mobileBtn.getAttribute('aria-expanded') !== 'true');
     });
-    mobileDrawer.querySelectorAll('a').forEach((link) => {
-      link.addEventListener('click', () => setMobileMenu(false));
-    });
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !mobileDrawer.hidden) {
-        setMobileMenu(false);
-        mobileBtn.focus();
-      }
+    mobileDrawer.querySelectorAll('a').forEach((a) => {
+      a.addEventListener('click', () => setDrawer(false));
     });
   }
 
-  // 3. Install command copy button (uses current Vercel domain when hosted over https)
-  const cmdEl = document.getElementById('install-cmd-text');
-  const copyBtn = document.getElementById('copy-cmd-btn');
-  if (cmdEl && window.location.protocol.startsWith('http') && !window.location.hostname.includes('localhost') && !window.location.hostname.includes('127.0.0.1')) {
-    cmdEl.textContent = `curl -fsSL ${window.location.origin}/install.sh | sh`;
+  // 3. Raycast-style CLI Install Modal
+  const cliModal = document.getElementById('cli-modal');
+  const openModal1 = document.getElementById('open-cli-modal');
+  const openModal2 = document.getElementById('open-cli-modal-2');
+  const closeModalBtn = document.getElementById('close-cli-modal');
+  const cliInput = document.getElementById('cli-command-input');
+  const modalCopyBtn = document.getElementById('modal-copy-btn');
+  const modalCopyLabel = document.getElementById('modal-copy-label');
+  let lastModalTrigger = null;
+
+  if (cliInput && window.location.protocol.startsWith('http') && !window.location.hostname.includes('127.0.0.1') && !window.location.hostname.includes('localhost')) {
+    cliInput.value = `curl -fsSL ${window.location.origin}/install.sh | sh`;
   }
 
-  if (copyBtn && cmdEl) {
-    copyBtn.addEventListener('click', async () => {
-      const text = cmdEl.textContent || '';
+  function openCliModal(trigger) {
+    if (!cliModal) return;
+    lastModalTrigger = trigger || document.activeElement;
+    cliModal.hidden = false;
+    if (modalCopyBtn) modalCopyBtn.focus();
+  }
+
+  function closeCliModal() {
+    if (!cliModal || cliModal.hidden) return;
+    cliModal.hidden = true;
+    if (lastModalTrigger && typeof lastModalTrigger.focus === 'function') {
+      lastModalTrigger.focus();
+    }
+  }
+
+  if (openModal1) openModal1.addEventListener('click', () => openCliModal(openModal1));
+  if (openModal2) openModal2.addEventListener('click', () => openCliModal(openModal2));
+  if (closeModalBtn) closeModalBtn.addEventListener('click', closeCliModal);
+  if (cliModal) {
+    cliModal.addEventListener('click', (e) => {
+      if (e.target === cliModal) closeCliModal();
+    });
+  }
+
+  if (modalCopyBtn && cliInput && modalCopyLabel) {
+    modalCopyBtn.addEventListener('click', async () => {
+      const cmd = cliInput.value;
       try {
-        await navigator.clipboard.writeText(text);
-        copyBtn.textContent = 'Скопировано в буфер';
+        await navigator.clipboard.writeText(cmd);
       } catch (_) {
-        const area = document.createElement('textarea');
-        area.value = text;
-        document.body.appendChild(area);
-        area.select();
+        cliInput.select();
         document.execCommand('copy');
-        area.remove();
-        copyBtn.textContent = 'Скопировано в буфер';
       }
+      modalCopyLabel.textContent = 'Скопировано';
+      trackEvent('copy_terminal_install', {});
       setTimeout(() => {
-        copyBtn.textContent = 'Скопировать команду';
-      }, 2200);
+        modalCopyLabel.textContent = 'Копировать';
+      }, 2000);
     });
   }
 
-  // 4. Interactive macOS Snowtop Canvas Stage
-  const canvas = document.getElementById('snow-stage');
-  const hintEl = document.getElementById('stage-status-hint');
-  const snapBtn = document.getElementById('btn-snap-toggle');
-  const sweepBtn = document.getElementById('btn-shovel-sweep');
-  const pauseBtn = document.getElementById('btn-pause-snow');
-  const intensityInput = document.getElementById('demo-intensity');
-  const intensityVal = document.getElementById('demo-intensity-val');
-  const driftInput = document.getElementById('demo-drift');
-  const driftVal = document.getElementById('demo-drift-val');
-  const windInput = document.getElementById('demo-wind');
-  const windVal = document.getElementById('demo-wind-val');
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (cliModal && !cliModal.hidden) {
+        closeCliModal();
+      } else if (mobileDrawer && !mobileDrawer.hidden) {
+        setDrawer(false);
+        if (mobileBtn) mobileBtn.focus();
+      }
+    }
+  });
 
-  if (canvas && canvas.getContext) {
-    const ctx = canvas.getContext('2d');
-    const W = 760;
-    const H = 440;
-    const menuBarH = 28;
-    const cornerR = 11;
+  // 4. Diagonal Volumetric Ice-Light Rays in Hero (#hero-rays)
+  const raysCanvas = document.getElementById('hero-rays');
+  let globalSnowPaused = reducedMotion;
 
-    const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let paused = reducedMotion;
+  if (raysCanvas && raysCanvas.getContext) {
+    const rctx = raysCanvas.getContext('2d');
+    const RW = 1440;
+    const RH = 760;
+    let rayT = 0;
 
-    const win = { x: 106, y: 118, w: 548, h: 256 };
-    let pile = new Float32Array(win.w);
-    let maxPile = 11;
-    let flakeLimit = 220;
-    let wind = 0;
+    function drawRays() {
+      rctx.clearRect(0, 0, RW, RH);
+      rctx.save();
+      rctx.translate(RW * 0.54, RH * 0.42);
+      rctx.rotate(-0.62);
 
-    const shovel = {
-      x: win.x + Math.round(win.w * 0.68),
-      y: win.y + 2,
-      attached: true,
-      attachDX: Math.round(win.w * 0.68),
-      angle: -0.28,
-      sweeping: false,
-      sweepX: 0
+      const beams = [
+        { x: -240, w: 95, a: 0.16, ph: 0.2 },
+        { x: -85, w: 150, a: 0.28, ph: 1.4 },
+        { x: 90, w: 110, a: 0.22, ph: 2.7 },
+        { x: 235, w: 70, a: 0.13, ph: 4.1 }
+      ];
+
+      for (const b of beams) {
+        const pulse = 0.82 + 0.18 * Math.sin(rayT + b.ph);
+        const gx = b.x + Math.sin(rayT * 0.6 + b.ph) * 18;
+        const g = rctx.createLinearGradient(gx - b.w, 0, gx + b.w, 0);
+        g.addColorStop(0, 'rgba(70, 165, 255, 0)');
+        g.addColorStop(0.42, `rgba(90, 185, 255, ${(b.a * pulse).toFixed(3)})`);
+        g.addColorStop(0.54, `rgba(215, 240, 255, ${(b.a * 1.15 * pulse).toFixed(3)})`);
+        g.addColorStop(1, 'rgba(70, 165, 255, 0)');
+        rctx.fillStyle = g;
+        rctx.fillRect(gx - b.w, -620, b.w * 2, 1240);
+      }
+      rctx.restore();
+    }
+
+    drawRays();
+    function tickRays() {
+      if (!globalSnowPaused) {
+        rayT += 0.014;
+        drawRays();
+      }
+      requestAnimationFrame(tickRays);
+    }
+    if (!reducedMotion) requestAnimationFrame(tickRays);
+  }
+
+  // 5. Full-Width 5-Mode macOS Simulator (#mac-sim-canvas) + Live Popover
+  const simCanvas = document.getElementById('mac-sim-canvas');
+  const popoverTrigger = document.getElementById('sim-popover-trigger');
+  const livePopover = document.getElementById('sim-live-popover');
+  const activeAppNameEl = document.getElementById('sim-active-app-name');
+  const modeCaption = document.getElementById('sim-mode-caption');
+  const sceneBtns = Array.from(document.querySelectorAll('.mode-dock-btn[data-scene]'));
+  const autoplayBtn = document.getElementById('btn-autoplay-scenes');
+  const pauseSimBtn = document.getElementById('btn-pause-sim');
+
+  // Popover controls
+  const spSwitch = document.getElementById('sp-toggle-enabled');
+  const spStatusLine = document.getElementById('sp-status-line');
+  const spIntensity = document.getElementById('sp-range-intensity');
+  const spOutIntensity = document.getElementById('sp-out-intensity');
+  const spDrift = document.getElementById('sp-range-drift');
+  const spOutDrift = document.getElementById('sp-out-drift');
+  const spWind = document.getElementById('sp-range-wind');
+  const spOutWind = document.getElementById('sp-out-wind');
+  const spChkDock = document.getElementById('sp-chk-dock');
+  const spChkShovel = document.getElementById('sp-chk-shovel');
+  const spChkSnowman = document.getElementById('sp-chk-snowman');
+  const spBtnSweep = document.getElementById('sp-btn-sweep');
+  const spBtnClear = document.getElementById('sp-btn-clear');
+
+  let selectSimulatorScene = null;
+
+  if (simCanvas && simCanvas.getContext) {
+    const ctx = simCanvas.getContext('2d');
+    const W = 1188;
+    const H = 620;
+
+    const state = {
+      scene: 'window',
+      autoplay: !reducedMotion,
+      snowEnabled: true,
+      flakeLimit: 240,
+      maxPile: 12,
+      wind: 0,
+      dockSnowPref: true,
+      showShovel: true,
+      showSnowman: true
     };
 
-    function driftProfile(j) {
-      const n = 0.54 + 0.24 * Math.sin(j / 41 + 1.7) + 0.14 * Math.sin(j / 16 + 3.4) + 0.08 * Math.sin(j / 83 + 5.1);
-      return Math.max(0.28, Math.min(1, n * 1.1));
+    const mainWin = {
+      x: 210, y: 112, w: 768, h: 340, alpha: 1,
+      tx: 210, ty: 112, tw: 768, th: 340, tAlpha: 1
+    };
+
+    const exclWin = {
+      x: 150, y: 74, w: 888, h: 430, alpha: 0, tAlpha: 0
+    };
+
+    const dock = { x: 364, y: 546, w: 460, h: 56, r: 20 };
+
+    let winPile = new Float32Array(1188);
+    let dockPile = new Float32Array(dock.w);
+
+    const shovel = {
+      x: 210 + 520,
+      y: 114,
+      targetSurface: 'win', // 'win' | 'dock'
+      relRatio: 0.72,
+      attached: true,
+      angle: -0.28,
+      sweeping: false,
+      sweepPos: 0
+    };
+
+    const snowman = {
+      x: 210 + 190,
+      y: 112,
+      targetSurface: 'win',
+      relRatio: 0.25,
+      attached: true
+    };
+
+    function driftNoise(j, seed) {
+      const n = 0.54 + 0.23 * Math.sin(j / 43 + seed) + 0.14 * Math.sin(j / 17 + seed * 2) + 0.09 * Math.sin(j / 89 + seed * 3);
+      return Math.max(0.28, Math.min(1, n * 1.12));
     }
 
-    function seedInitialSnow(amountFactor) {
-      const edge = 24;
-      for (let j = 1; j < win.w - 1; j++) {
-        const taper = Math.min(1, Math.min(j, win.w - j) / edge);
-        pile[j] = maxPile * amountFactor * driftProfile(j) * taper;
+    function seedPiles(winFactor, dockFactor) {
+      const nw = Math.max(10, Math.round(mainWin.tw));
+      for (let j = 0; j < winPile.length; j++) {
+        if (j > 1 && j < nw - 1) {
+          const tap = Math.min(1, Math.min(j, nw - j) / 24);
+          winPile[j] = state.maxPile * winFactor * driftNoise(j, 1.7) * tap;
+        } else {
+          winPile[j] = 0;
+        }
+      }
+      for (let j = 1; j < dock.w - 1; j++) {
+        const tap = Math.min(1, Math.min(j, dock.w - j) / 7);
+        dockPile[j] = state.maxPile * dockFactor * driftNoise(j, 4.3) * tap;
       }
     }
-    seedInitialSnow(0.65);
+    seedPiles(0.75, 0.72);
 
     const flakes = [];
     function spawnFlake(randomY) {
-      const r = 1.2 + Math.random() * 2.3;
-      const pad = Math.abs(wind) * 120;
+      const r = 1.3 + Math.random() * 2.4;
+      const pad = Math.abs(state.wind) * 160;
       flakes.push({
         x: -pad + Math.random() * (W + pad * 2),
-        y: randomY ? menuBarH + Math.random() * (H - menuBarH) : menuBarH - 4,
+        y: randomY ? Math.random() * H : -6,
         r,
-        vy: 0.55 + r * 0.34,
+        vy: 0.65 + r * 0.36,
         ph: Math.random() * 6.28,
-        sw: 0.18 + Math.random() * 0.45
+        sw: 0.2 + Math.random() * 0.45
       });
     }
-    for (let i = 0; i < 110; i++) spawnFlake(true);
+    for (let i = 0; i < 150; i++) spawnFlake(true);
 
-    function cornerInset(ix, n) {
+    function cornerInset(ix, n, rad) {
       const d = Math.min(ix, n - ix);
-      if (d >= cornerR) return 0;
-      const t = cornerR - d;
-      return cornerR - Math.sqrt(Math.max(0, cornerR * cornerR - t * t));
+      if (d >= rad) return 0;
+      const t = rad - d;
+      return rad - Math.sqrt(Math.max(0, rad * rad - t * t));
     }
 
-    function driftSpan(windowTop, ix, n, h) {
-      const c = cornerInset(ix, n);
-      const edgeY = windowTop + c;
-      const headroom = Math.max(0, edgeY - menuBarH);
+    function driftSpan(topY, ix, n, h, isDock) {
+      const rad = isDock ? dock.r : 11;
+      const c = cornerInset(ix, n, rad);
+      const edgeY = topY + c;
+      const headroom = Math.max(0, edgeY);
       const upH = Math.min(h, headroom);
       const squeezed = Math.max(0, h - upH);
-      const edgeFade = Math.min(1, Math.min(ix, n - ix) / 14);
-      const downH = (1.8 + 0.26 * squeezed) * edgeFade;
-      return { upperY: edgeY - upH, lowerY: edgeY + downH };
+      const d = Math.min(ix, n - ix);
+      if (isDock) {
+        const endCap = Math.min(1, d / 5);
+        const cornerWrap = d < rad ? (1 - d / rad) * Math.min(h * 0.58, 6.2) : 0;
+        return { upperY: edgeY - upH, lowerY: edgeY + (2.4 + cornerWrap) * endCap };
+      }
+      const fade = Math.min(1, d / 14);
+      return { upperY: edgeY - upH, lowerY: edgeY + (1.8 + 0.26 * squeezed) * fade };
     }
 
-    function updatePauseUI() {
-      if (!pauseBtn) return;
-      pauseBtn.setAttribute('aria-pressed', String(paused));
-      pauseBtn.textContent = paused ? 'Пуск снега' : 'Пауза снега';
+    function isDockSnowActive() {
+      if (!state.dockSnowPref) return false;
+      if (mainWin.alpha > 0.25 && mainWin.w >= W * 0.85 && mainWin.h >= H * 0.82) {
+        return false;
+      }
+      if (mainWin.alpha > 0.25 && mainWin.y + mainWin.h >= dock.y - 10) {
+        return false;
+      }
+      if (exclWin.alpha > 0.3 && exclWin.y + exclWin.h >= dock.y - 10) {
+        return false;
+      }
+      return true;
     }
-    updatePauseUI();
 
-    function updateSnapUI() {
-      if (!snapBtn) return;
-      const isDocked = win.y <= menuBarH + 2;
-      snapBtn.textContent = isDocked ? 'Опустить окно' : 'Прижать к меню';
+    function setPopoverVisible(open) {
+      if (!livePopover || !popoverTrigger) return;
+      livePopover.hidden = !open;
+      popoverTrigger.setAttribute('aria-expanded', String(open));
     }
-    updateSnapUI();
 
-    if (pauseBtn) {
-      pauseBtn.addEventListener('click', () => {
-        paused = !paused;
-        updatePauseUI();
-        drawStage();
+    const sceneCaptions = {
+      window: 'Крыши окон: снег копится на верхней кромке окна и на Dock, рядом живут снеговичок и лопатка',
+      maximized: 'Полный экран: сугроб сжимается в 4 pt карниз выше светофора, а снег с нижнего Dock автоматически убирается',
+      dock: 'Все окна скрыты (Cmd+H): снег мягко обтекает закруглённые края панели Dock и чистится лопаткой',
+      popover: 'Настройка в 1 клик: двигайте ползунки и включайте или убирайте лопатку, снеговичка и снег на Dock',
+      excluded: 'Щит исключений (z-order): поверх добавленного в исключения окна Dia нет ни сугробов, ни снежинок'
+    };
+
+    function applyScene(sceneName, fromUser) {
+      state.scene = sceneName;
+      if (fromUser) {
+        state.autoplay = false;
+        updateAutoplayBtn();
+        trackEvent('simulator_scene', { scene: sceneName });
+      }
+
+      sceneBtns.forEach((b) => {
+        const active = b.getAttribute('data-scene') === sceneName;
+        b.classList.toggle('is-active', active);
+        b.setAttribute('aria-selected', String(active));
+      });
+
+      if (modeCaption && sceneCaptions[sceneName]) {
+        modeCaption.textContent = sceneCaptions[sceneName];
+      }
+
+      if (sceneName === 'window') {
+        mainWin.tx = 210; mainWin.ty = 112; mainWin.tw = 768; mainWin.th = 340; mainWin.tAlpha = 1;
+        exclWin.tAlpha = 0;
+        shovel.targetSurface = 'win'; shovel.attached = true;
+        snowman.targetSurface = 'win'; snowman.attached = true;
+        setPopoverVisible(false);
+        if (activeAppNameEl) activeAppNameEl.textContent = 'Notes';
+      } else if (sceneName === 'maximized') {
+        mainWin.tx = 0; mainWin.ty = 0; mainWin.tw = W; mainWin.th = H; mainWin.tAlpha = 1;
+        exclWin.tAlpha = 0;
+        shovel.targetSurface = 'win'; shovel.attached = true;
+        snowman.targetSurface = 'win'; snowman.attached = true;
+        setPopoverVisible(false);
+        if (activeAppNameEl) activeAppNameEl.textContent = 'Telegram';
+      } else if (sceneName === 'dock') {
+        mainWin.tAlpha = 0;
+        exclWin.tAlpha = 0;
+        state.dockSnowPref = true;
+        if (spChkDock) spChkDock.checked = true;
+        for (let j = 1; j < dock.w - 1; j++) {
+          const tap = Math.min(1, Math.min(j, dock.w - j) / 7);
+          dockPile[j] = Math.max(dockPile[j], state.maxPile * 0.78 * driftNoise(j, 4.3) * tap);
+        }
+        shovel.targetSurface = 'dock'; shovel.attached = true;
+        snowman.targetSurface = 'dock'; snowman.attached = true;
+        setPopoverVisible(false);
+        if (activeAppNameEl) activeAppNameEl.textContent = 'Finder';
+      } else if (sceneName === 'popover') {
+        mainWin.tx = 120; mainWin.ty = 118; mainWin.tw = 690; mainWin.th = 336; mainWin.tAlpha = 1;
+        exclWin.tAlpha = 0;
+        shovel.targetSurface = 'win'; shovel.attached = true;
+        snowman.targetSurface = 'win'; snowman.attached = true;
+        setPopoverVisible(true);
+        if (activeAppNameEl) activeAppNameEl.textContent = 'Notes';
+      } else if (sceneName === 'excluded') {
+        mainWin.tx = 210; mainWin.ty = 112; mainWin.tw = 768; mainWin.th = 340; mainWin.tAlpha = 1;
+        exclWin.tAlpha = 1;
+        setPopoverVisible(false);
+        if (activeAppNameEl) activeAppNameEl.textContent = 'Dia';
+      }
+
+      if (globalSnowPaused) {
+        mainWin.x = mainWin.tx; mainWin.y = mainWin.ty; mainWin.w = mainWin.tw; mainWin.h = mainWin.th; mainWin.alpha = mainWin.tAlpha;
+        exclWin.alpha = exclWin.tAlpha;
+        renderSim();
+      }
+    }
+
+    selectSimulatorScene = (s) => applyScene(s, true);
+
+    sceneBtns.forEach((btn, idx) => {
+      btn.addEventListener('click', () => {
+        const sc = btn.getAttribute('data-scene');
+        if (sc) applyScene(sc, true);
+      });
+      btn.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          const dir = e.key === 'ArrowRight' ? 1 : -1;
+          const next = sceneBtns[(idx + dir + sceneBtns.length) % sceneBtns.length];
+          next.focus();
+          const sc = next.getAttribute('data-scene');
+          if (sc) applyScene(sc, true);
+        }
+      });
+    });
+
+    if (popoverTrigger) {
+      popoverTrigger.addEventListener('click', () => {
+        const isOpen = !livePopover.hidden;
+        if (isOpen) {
+          setPopoverVisible(false);
+        } else {
+          applyScene('popover', true);
+        }
       });
     }
 
-    if (snapBtn) {
-      snapBtn.addEventListener('click', () => {
-        const isDocked = win.y <= menuBarH + 2;
-        win.y = isDocked ? 118 : menuBarH;
-        if (shovel.attached) {
-          shovel.x = win.x + shovel.attachDX;
-          shovel.y = win.y + 2.5;
-        }
-        if (hintEl) {
-          hintEl.textContent = isDocked
-            ? 'Окно опущено: сугроб снова растёт вверх над крышей окна'
-            : 'Окно у строки меню: сугроб сжался в 4 pt карниз выше кнопок светофора';
-        }
-        updateSnapUI();
-        drawStage();
+    function updateAutoplayBtn() {
+      if (!autoplayBtn) return;
+      autoplayBtn.setAttribute('aria-pressed', String(state.autoplay));
+      autoplayBtn.textContent = state.autoplay ? 'Авто-обзор: Вкл' : 'Авто-обзор: Выкл';
+    }
+    updateAutoplayBtn();
+
+    function updatePauseSimBtn() {
+      if (!pauseSimBtn) return;
+      pauseSimBtn.setAttribute('aria-pressed', String(globalSnowPaused));
+      pauseSimBtn.textContent = globalSnowPaused ? 'Пуск снега' : 'Пауза снега';
+    }
+    updatePauseSimBtn();
+
+    if (autoplayBtn) {
+      autoplayBtn.addEventListener('click', () => {
+        state.autoplay = !state.autoplay;
+        updateAutoplayBtn();
       });
     }
 
-    if (sweepBtn) {
-      sweepBtn.addEventListener('click', () => {
+    if (pauseSimBtn) {
+      pauseSimBtn.addEventListener('click', () => {
+        globalSnowPaused = !globalSnowPaused;
+        if (globalSnowPaused) {
+          state.autoplay = false;
+          updateAutoplayBtn();
+        }
+        updatePauseSimBtn();
+        renderSim();
+      });
+    }
+
+    // Auto-cycle scenes when autoplay is active
+    const sceneOrder = ['window', 'maximized', 'dock', 'popover', 'excluded'];
+    setInterval(() => {
+      if (!state.autoplay || globalSnowPaused) return;
+      const curIdx = sceneOrder.indexOf(state.scene);
+      const nextScene = sceneOrder[(curIdx + 1) % sceneOrder.length];
+      applyScene(nextScene, false);
+    }, 5600);
+
+    // Popover live controls wiring
+    if (spSwitch) {
+      spSwitch.addEventListener('click', () => {
+        state.snowEnabled = !state.snowEnabled;
+        spSwitch.classList.toggle('is-on', state.snowEnabled);
+        spSwitch.setAttribute('aria-checked', String(state.snowEnabled));
+        if (spStatusLine) {
+          spStatusLine.textContent = state.snowEnabled ? 'Снег идёт поверх окон' : 'Снегопад на паузе';
+        }
+        renderSim();
+      });
+    }
+
+    if (spIntensity && spOutIntensity) {
+      spIntensity.addEventListener('input', () => {
+        state.flakeLimit = Number(spIntensity.value);
+        const word = state.flakeLimit < 140 ? 'Тихий' : state.flakeLimit < 310 ? 'Умеренный' : 'Метель';
+        spOutIntensity.textContent = `${word} (${state.flakeLimit})`;
+      });
+    }
+
+    if (spDrift && spOutDrift) {
+      spDrift.addEventListener('input', () => {
+        state.maxPile = Number(spDrift.value);
+        spOutDrift.textContent = `${state.maxPile} pt`;
+        renderSim();
+      });
+    }
+
+    if (spWind && spOutWind) {
+      spWind.addEventListener('input', () => {
+        state.wind = Number(spWind.value);
+        spOutWind.textContent = Math.abs(state.wind) < 0.05 ? 'Штиль' : state.wind > 0 ? `Вправо (${state.wind.toFixed(1)})` : `Влево (${state.wind.toFixed(1)})`;
+      });
+    }
+
+    if (spChkDock) {
+      spChkDock.addEventListener('change', () => {
+        state.dockSnowPref = spChkDock.checked;
+        renderSim();
+      });
+    }
+    if (spChkShovel) {
+      spChkShovel.addEventListener('change', () => {
+        state.showShovel = spChkShovel.checked;
+        renderSim();
+      });
+    }
+    if (spChkSnowman) {
+      spChkSnowman.addEventListener('change', () => {
+        state.showSnowman = spChkSnowman.checked;
+        renderSim();
+      });
+    }
+
+    if (spBtnSweep) {
+      spBtnSweep.addEventListener('click', () => {
+        state.showShovel = true;
+        if (spChkShovel) spChkShovel.checked = true;
         shovel.sweeping = true;
         shovel.attached = false;
-        shovel.sweepX = 12;
-        shovel.angle = 0.12;
-        if (paused) {
-          for (let j = 0; j < pile.length; j++) pile[j] = 0;
-          shovel.sweeping = false;
-          shovel.attached = true;
-          shovel.angle = -0.28;
-          drawStage();
-        }
+        shovel.sweepPos = 10;
+        shovel.angle = 0.14;
       });
     }
 
-    if (intensityInput && intensityVal) {
-      intensityInput.addEventListener('input', () => {
-        flakeLimit = Number(intensityInput.value);
-        intensityVal.textContent = flakeLimit < 140 ? 'Тихий' : flakeLimit < 300 ? 'Умеренный' : 'Метель';
-      });
-    }
-    if (driftInput && driftVal) {
-      driftInput.addEventListener('input', () => {
-        maxPile = Number(driftInput.value);
-        driftVal.textContent = `${maxPile} pt`;
-        drawStage();
-      });
-    }
-    if (windInput && windVal) {
-      windInput.addEventListener('input', () => {
-        wind = Number(windInput.value);
-        windVal.textContent = Math.abs(wind) < 0.05 ? 'Штиль' : wind > 0 ? `Вправо (${wind.toFixed(1)})` : `Влево (${wind.toFixed(1)})`;
+    if (spBtnClear) {
+      spBtnClear.addEventListener('click', () => {
+        winPile.fill(0);
+        dockPile.fill(0);
+        renderSim();
       });
     }
 
-    // Pointer dragging for window & shovel
-    let dragMode = null;
+    // Pointer dragging on canvas (drag window, shovel, or snowman)
+    let dragKind = null;
     let dragDX = 0;
     let dragDY = 0;
 
-    function canvasPoint(evt) {
-      const rect = canvas.getBoundingClientRect();
+    function toCanvasPt(evt) {
+      const r = simCanvas.getBoundingClientRect();
       return {
-        x: ((evt.clientX - rect.left) / rect.width) * W,
-        y: ((evt.clientY - rect.top) / rect.height) * H
+        x: ((evt.clientX - r.left) / r.width) * W,
+        y: ((evt.clientY - r.top) / r.height) * H
       };
     }
 
-    function hitShovel(pt) {
-      const dx = pt.x - shovel.x;
-      const dy = pt.y - (shovel.y - 12);
-      return dx * dx + dy * dy <= 24 * 24;
+    function nearPoint(pt, tx, ty, rad) {
+      const dx = pt.x - tx;
+      const dy = pt.y - ty;
+      return dx * dx + dy * dy <= rad * rad;
     }
 
-    function hitWindowHeader(pt) {
-      return pt.x >= win.x && pt.x <= win.x + win.w && pt.y >= win.y - 8 && pt.y <= win.y + 42;
-    }
+    simCanvas.addEventListener('pointerdown', (evt) => {
+      const pt = toCanvasPt(evt);
+      state.autoplay = false;
+      updateAutoplayBtn();
 
-    canvas.addEventListener('pointerdown', (evt) => {
-      const pt = canvasPoint(evt);
-      if (hitShovel(pt)) {
-        dragMode = 'shovel';
+      if (state.showShovel && exclWin.alpha < 0.4 && nearPoint(pt, shovel.x, shovel.y - 12, 26)) {
+        dragKind = 'shovel';
         shovel.attached = false;
         shovel.sweeping = false;
         shovel.angle = 0;
         dragDX = pt.x - shovel.x;
         dragDY = pt.y - shovel.y;
-        canvas.setPointerCapture(evt.pointerId);
-        if (hintEl) hintEl.textContent = 'Проведите лопаткой вдоль крыши окна, чтобы счистить снег';
-      } else if (hitWindowHeader(pt)) {
-        dragMode = 'window';
-        dragDX = pt.x - win.x;
-        dragDY = pt.y - win.y;
-        canvas.setPointerCapture(evt.pointerId);
+        simCanvas.setPointerCapture(evt.pointerId);
+      } else if (state.showSnowman && exclWin.alpha < 0.4 && nearPoint(pt, snowman.x, snowman.y - 16, 26)) {
+        dragKind = 'snowman';
+        snowman.attached = false;
+        dragDX = pt.x - snowman.x;
+        dragDY = pt.y - snowman.y;
+        simCanvas.setPointerCapture(evt.pointerId);
+      } else if (mainWin.alpha > 0.5 && exclWin.alpha < 0.4 && pt.x >= mainWin.x && pt.x <= mainWin.x + mainWin.w && pt.y >= mainWin.y && pt.y <= mainWin.y + 42) {
+        dragKind = 'win';
+        if (mainWin.w > 950) {
+          mainWin.tw = 768;
+          mainWin.th = 340;
+          mainWin.w = 768;
+          mainWin.h = 340;
+          mainWin.x = Math.max(30, Math.min(W - 798, pt.x - 380));
+        }
+        dragDX = pt.x - mainWin.x;
+        dragDY = pt.y - mainWin.y;
+        simCanvas.setPointerCapture(evt.pointerId);
       }
     });
 
-    canvas.addEventListener('pointermove', (evt) => {
-      const pt = canvasPoint(evt);
-      if (!dragMode) {
-        canvas.style.cursor = (hitShovel(pt) || hitWindowHeader(pt)) ? 'grab' : 'default';
+    simCanvas.addEventListener('pointermove', (evt) => {
+      const pt = toCanvasPt(evt);
+      if (!dragKind) {
+        const hoverHit =
+          (state.showShovel && exclWin.alpha < 0.4 && nearPoint(pt, shovel.x, shovel.y - 12, 26)) ||
+          (state.showSnowman && exclWin.alpha < 0.4 && nearPoint(pt, snowman.x, snowman.y - 16, 26)) ||
+          (mainWin.alpha > 0.5 && exclWin.alpha < 0.4 && pt.x >= mainWin.x && pt.x <= mainWin.x + mainWin.w && pt.y >= mainWin.y && pt.y <= mainWin.y + 42);
+        simCanvas.style.cursor = hoverHit ? 'grab' : 'default';
         return;
       }
-      canvas.style.cursor = 'grabbing';
-      if (dragMode === 'window') {
-        win.x = Math.max(20, Math.min(W - win.w - 20, Math.round(pt.x - dragDX)));
-        win.y = Math.max(menuBarH, Math.min(H - 130, Math.round(pt.y - dragDY)));
-        if (shovel.attached) {
-          shovel.x = win.x + shovel.attachDX;
-          shovel.y = win.y + 2.5;
-        }
-        updateSnapUI();
-        drawStage();
-      } else if (dragMode === 'shovel') {
+
+      simCanvas.style.cursor = 'grabbing';
+      if (dragKind === 'win') {
+        mainWin.x = Math.max(0, Math.min(W - mainWin.w, pt.x - dragDX));
+        mainWin.y = Math.max(0, Math.min(H - 120, pt.y - dragDY));
+        mainWin.tx = mainWin.x;
+        mainWin.ty = mainWin.y;
+        renderSim();
+      } else if (dragKind === 'shovel') {
         const prevX = shovel.x;
         shovel.x = Math.max(16, Math.min(W - 16, pt.x - dragDX));
-        shovel.y = Math.max(menuBarH + 2, Math.min(H - 20, pt.y - dragDY));
-        if (shovel.y >= win.y - maxPile - 22 && shovel.y <= win.y + 24) {
-          const x0 = Math.min(prevX, shovel.x) - 10;
-          const x1 = Math.max(prevX, shovel.x) + 10;
-          const keep = Math.max(0, win.y - shovel.y);
-          for (let j = 0; j < win.w; j++) {
-            const gx = win.x + j;
-            if (gx >= x0 && gx <= x1 && pile[j] > keep) {
-              pile[j] = keep;
-            }
+        shovel.y = Math.max(8, Math.min(H - 10, pt.y - dragDY));
+        const x0 = Math.min(prevX, shovel.x) - 12;
+        const x1 = Math.max(prevX, shovel.x) + 12;
+
+        if (mainWin.alpha > 0.5 && shovel.y >= mainWin.y - 26 && shovel.y <= mainWin.y + 26) {
+          const keep = Math.max(0, mainWin.y - shovel.y);
+          const nw = Math.round(mainWin.w);
+          for (let j = 0; j < nw; j++) {
+            const gx = mainWin.x + j;
+            if (gx >= x0 && gx <= x1 && winPile[j] > keep) winPile[j] = keep;
           }
         }
-        drawStage();
+        if (isDockSnowActive() && shovel.y >= dock.y - 28 && shovel.y <= dock.y + 28) {
+          const keep = Math.max(0, dock.y - shovel.y);
+          for (let j = 0; j < dock.w; j++) {
+            const gx = dock.x + j;
+            if (gx >= x0 && gx <= x1 && dockPile[j] > keep) dockPile[j] = keep;
+          }
+        }
+        renderSim();
+      } else if (dragKind === 'snowman') {
+        snowman.x = Math.max(20, Math.min(W - 20, pt.x - dragDX));
+        snowman.y = Math.max(16, Math.min(H - 10, pt.y - dragDY));
+        renderSim();
       }
     });
 
-    function endDrag() {
-      if (dragMode === 'shovel') {
-        const ix = Math.round(shovel.x - win.x);
-        if (ix >= 8 && ix <= win.w - 8 && shovel.y >= win.y - maxPile - 24 && shovel.y <= win.y + 24) {
-          shovel.attached = true;
-          shovel.attachDX = ix;
-          shovel.x = win.x + ix;
-          shovel.y = win.y + 2.5;
-          shovel.angle = -0.28;
-          if (hintEl) hintEl.textContent = 'Лопатка воткнута в сугроб и движется вместе с окном';
+    function finishSimDrag() {
+      if (dragKind === 'shovel' || dragKind === 'snowman') {
+        const actor = dragKind === 'shovel' ? shovel : snowman;
+        if (isDockSnowActive() && actor.x >= dock.x + 12 && actor.x <= dock.x + dock.w - 12 && actor.y >= dock.y - 34 && actor.y <= dock.y + 34) {
+          actor.targetSurface = 'dock';
+          actor.relRatio = (actor.x - dock.x) / dock.w;
+          actor.attached = true;
+          if (dragKind === 'shovel') shovel.angle = -0.28;
+        } else if (mainWin.alpha > 0.5 && actor.x >= mainWin.x + 12 && actor.x <= mainWin.x + mainWin.w - 12 && actor.y >= mainWin.y - 34 && actor.y <= mainWin.y + 34) {
+          actor.targetSurface = 'win';
+          actor.relRatio = (actor.x - mainWin.x) / mainWin.w;
+          actor.attached = true;
+          if (dragKind === 'shovel') shovel.angle = -0.28;
         }
-        drawStage();
       }
-      dragMode = null;
-      canvas.style.cursor = 'default';
+      dragKind = null;
+      simCanvas.style.cursor = 'default';
+      renderSim();
     }
 
-    canvas.addEventListener('pointerup', endDrag);
-    canvas.addEventListener('pointercancel', endDrag);
+    simCanvas.addEventListener('pointerup', finishSimDrag);
+    simCanvas.addEventListener('pointercancel', finishSimDrag);
 
-    function stepPhysics() {
+    function stepSim() {
+      // Smooth spring-like interpolation of windows
+      mainWin.x += (mainWin.tx - mainWin.x) * 0.14;
+      mainWin.y += (mainWin.ty - mainWin.y) * 0.14;
+      mainWin.w += (mainWin.tw - mainWin.w) * 0.14;
+      mainWin.h += (mainWin.th - mainWin.h) * 0.14;
+      mainWin.alpha += (mainWin.tAlpha - mainWin.alpha) * 0.14;
+      exclWin.alpha += (exclWin.tAlpha - exclWin.alpha) * 0.14;
+
+      const dockActive = isDockSnowActive();
+      if (!dockActive) {
+        // Melt / clear Dock snow smoothly when any app is fully expanded
+        for (let j = 0; j < dock.w; j++) dockPile[j] *= 0.72;
+        if (shovel.targetSurface === 'dock') shovel.targetSurface = 'win';
+        if (snowman.targetSurface === 'dock') snowman.targetSurface = 'win';
+      }
+
+      // Automated shovel sweep animation
       if (shovel.sweeping) {
-        shovel.sweepX += 9;
-        shovel.x = win.x + shovel.sweepX;
-        shovel.y = win.y + 1;
-        for (let d = -12; d <= 12; d++) {
-          const idx = Math.round(shovel.sweepX + d);
-          if (idx >= 0 && idx < win.w) pile[idx] = 0;
+        const onDock = mainWin.alpha < 0.3 && dockActive;
+        const surfX = onDock ? dock.x : mainWin.x;
+        const surfY = onDock ? dock.y : mainWin.y;
+        const surfW = onDock ? dock.w : Math.round(mainWin.w);
+        const arr = onDock ? dockPile : winPile;
+        shovel.sweepPos += 12;
+        shovel.x = surfX + shovel.sweepPos;
+        shovel.y = surfY + 2;
+        for (let d = -14; d <= 14; d++) {
+          const idx = Math.round(shovel.sweepPos + d);
+          if (idx >= 0 && idx < surfW) arr[idx] = 0;
         }
-        if (shovel.sweepX >= win.w - 24) {
+        if (shovel.sweepPos >= surfW - 20) {
           shovel.sweeping = false;
           shovel.attached = true;
-          shovel.attachDX = Math.round(win.w * 0.68);
-          shovel.x = win.x + shovel.attachDX;
-          shovel.y = win.y + 2.5;
+          shovel.targetSurface = onDock ? 'dock' : 'win';
           shovel.angle = -0.28;
         }
       }
 
-      if (paused) return;
+      // Position attached figures
+      function syncFigure(fig, moundAmp) {
+        if (!fig.attached) return;
+        const useDock = (fig.targetSurface === 'dock' && dockActive) || (mainWin.alpha < 0.3 && dockActive);
+        const sx = useDock ? dock.x : mainWin.x;
+        const sy = useDock ? dock.y : mainWin.y;
+        const sw = useDock ? dock.w : Math.round(mainWin.w);
+        const arr = useDock ? dockPile : winPile;
+        const ix = Math.max(14, Math.min(sw - 15, Math.round(sw * fig.relRatio)));
+        fig.x = sx + ix;
+        for (let j = Math.max(1, ix - 13); j < Math.min(sw - 1, ix + 14); j++) {
+          const m = moundAmp * Math.exp(-((j - ix) * (j - ix)) / 30);
+          if (arr[j] < m) arr[j] = m;
+        }
+        const sp = driftSpan(sy, ix, sw, arr[ix], useDock);
+        fig.y = sp.upperY + 2.5;
+      }
 
-      if (flakes.length < flakeLimit && Math.random() < 0.75) {
+      if (state.showShovel && !shovel.sweeping) syncFigure(shovel, 3.0);
+      if (state.showSnowman) syncFigure(snowman, 3.4);
+
+      if (globalSnowPaused || !state.snowEnabled) return;
+
+      if (flakes.length < state.flakeLimit && Math.random() < 0.85) {
         spawnFlake(false);
       }
 
-      const edge = 24;
+      const nw = Math.round(mainWin.w);
       for (let i = flakes.length - 1; i >= 0; i--) {
         const f = flakes[i];
         const py = f.y;
         f.ph += 0.03;
-        f.x += Math.sin(f.ph) * f.sw + wind;
+        f.x += Math.sin(f.ph) * f.sw + state.wind;
         f.y += f.vy;
 
         if (f.y > H + 6) {
@@ -384,46 +762,75 @@
           continue;
         }
 
-        const ix = Math.floor(f.x - win.x);
-        if (ix > 2 && ix < win.w - 2) {
-          const sp = driftSpan(win.y, ix, win.w, pile[ix]);
-          const surf = Math.max(menuBarH, sp.upperY);
-          if (py <= surf && f.y >= surf) {
-            const inc = f.r * 0.22;
-            for (let d = -14; d <= 14; d++) {
-              const j = ix + d;
-              if (j >= 1 && j < win.w - 1) {
-                const cap = maxPile * driftProfile(j) * Math.min(1, Math.min(j, win.w - j) / edge);
-                if (pile[j] < cap) {
-                  pile[j] = Math.min(cap, pile[j] + inc * Math.exp(-(d * d) / 56));
+        // Front excluded window eats flakes cleanly
+        if (exclWin.alpha > 0.5 && f.x >= exclWin.x && f.x <= exclWin.x + exclWin.w && f.y >= exclWin.y && f.y <= exclWin.y + exclWin.h) {
+          flakes.splice(i, 1);
+          continue;
+        }
+
+        // Main window collision
+        if (mainWin.alpha > 0.5) {
+          const ix = Math.floor(f.x - mainWin.x);
+          if (ix > 2 && ix < nw - 2) {
+            const sp = driftSpan(mainWin.y, ix, nw, winPile[ix], false);
+            const surf = Math.max(0, sp.upperY);
+            if (py <= surf && f.y >= surf) {
+              const inc = f.r * 0.25;
+              for (let d = -15; d <= 15; d++) {
+                const j = ix + d;
+                if (j >= 1 && j < nw - 1) {
+                  const cap = state.maxPile * driftNoise(j, 1.7) * Math.min(1, Math.min(j, nw - j) / 22);
+                  if (winPile[j] < cap) {
+                    winPile[j] = Math.min(cap, winPile[j] + inc * Math.exp(-(d * d) / 60));
+                  }
                 }
               }
+              flakes.splice(i, 1);
+              continue;
             }
-            flakes.splice(i, 1);
-            continue;
+            if (f.y > mainWin.y + 5 && f.y < mainWin.y + mainWin.h) {
+              flakes.splice(i, 1);
+              continue;
+            }
           }
-          if (f.y > win.y + 4 && f.y < win.y + win.h) {
-            flakes.splice(i, 1);
-            continue;
+        }
+
+        // Dock capsule collision
+        if (dockActive) {
+          const ix = Math.floor(f.x - dock.x);
+          if (ix > 1 && ix < dock.w - 1) {
+            const sp = driftSpan(dock.y, ix, dock.w, dockPile[ix], true);
+            if (py <= sp.upperY && f.y >= sp.upperY) {
+              const inc = f.r * 0.34;
+              for (let d = -15; d <= 15; d++) {
+                const j = ix + d;
+                if (j >= 1 && j < dock.w - 1) {
+                  const cap = state.maxPile * driftNoise(j, 4.3) * Math.min(1, Math.min(j, dock.w - j) / 7);
+                  if (dockPile[j] < cap) {
+                    dockPile[j] = Math.min(cap, dockPile[j] + inc * Math.exp(-(d * d) / 60));
+                  }
+                }
+              }
+              flakes.splice(i, 1);
+              continue;
+            }
           }
         }
       }
 
-      if (shovel.attached) {
-        const c = shovel.attachDX;
-        for (let j = Math.max(1, c - 12); j < Math.min(win.w - 1, c + 13); j++) {
-          const mound = 3.2 * Math.exp(-((j - c) * (j - c)) / 28);
-          if (pile[j] < mound) pile[j] = mound;
-        }
+      for (let j = 1; j < nw - 1; j++) {
+        const s = winPile[j] * 0.92 + (winPile[j - 1] + winPile[j + 1]) * 0.04;
+        winPile[j] = s > state.maxPile * 1.15 ? s * 0.985 : s;
       }
-
-      for (let j = 1; j < win.w - 1; j++) {
-        const s = pile[j] * 0.92 + (pile[j - 1] + pile[j + 1]) * 0.04;
-        pile[j] = s > maxPile * 1.15 ? s * 0.985 : s;
+      if (dockActive) {
+        for (let j = 1; j < dock.w - 1; j++) {
+          const s = dockPile[j] * 0.92 + (dockPile[j - 1] + dockPile[j + 1]) * 0.04;
+          dockPile[j] = s > state.maxPile * 1.15 ? s * 0.985 : s;
+        }
       }
     }
 
-    function drawRoundedRect(x, y, w, h, r) {
+    function roundRectPath(x, y, w, h, r) {
       ctx.beginPath();
       ctx.moveTo(x + r, y);
       ctx.lineTo(x + w - r, y);
@@ -437,13 +844,46 @@
       ctx.closePath();
     }
 
-    function drawShovelSprite() {
+    function drawDriftPolygon(x0, topY, widthN, pileArr, isDock) {
+      const up = [];
+      const dn = [];
+      const step = isDock ? 2 : 3;
+      for (let j = 0; j < widthN; j += step) {
+        if (pileArr[j] > 0.15) {
+          const sp = driftSpan(topY, j, widthN, pileArr[j], isDock);
+          up.push({ x: x0 + j, y: sp.upperY });
+          dn.push({ x: x0 + j, y: sp.lowerY });
+        }
+      }
+      if (up.length < 3) return;
       ctx.save();
-      ctx.translate(shovel.x, shovel.y);
-      ctx.rotate(-shovel.angle);
-      ctx.scale(0.85, 0.85);
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
+      ctx.shadowBlur = 4;
+      ctx.shadowOffsetY = 1.5;
+      ctx.fillStyle = 'rgba(248, 251, 255, 0.98)';
+      ctx.beginPath();
+      ctx.moveTo(up[0].x, up[0].y);
+      for (let k = 1; k < up.length; k++) {
+        const mx = (up[k - 1].x + up[k].x) / 2;
+        const my = (up[k - 1].y + up[k].y) / 2;
+        ctx.quadraticCurveTo(up[k - 1].x, up[k - 1].y, mx, my);
+      }
+      ctx.lineTo(up[up.length - 1].x, up[up.length - 1].y);
+      for (let k = dn.length - 1; k >= 0; k--) {
+        ctx.lineTo(dn[k].x, dn[k].y);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
 
-      ctx.strokeStyle = '#A36D3A';
+    function drawShovel(x, y, angle) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(-angle);
+      ctx.scale(0.95, 0.95);
+
+      ctx.strokeStyle = '#A66E3A';
       ctx.lineWidth = 3.4;
       ctx.lineCap = 'round';
       ctx.beginPath();
@@ -453,11 +893,11 @@
 
       ctx.strokeStyle = '#C9D6E8';
       ctx.lineWidth = 2.4;
-      drawRoundedRect(-5, -35, 10, 7, 2.5);
+      roundRectPath(-5, -35, 10, 7, 2.5);
       ctx.stroke();
 
       ctx.fillStyle = '#3B89E6';
-      ctx.strokeStyle = '#194B8E';
+      ctx.strokeStyle = '#184A8C';
       ctx.lineWidth = 1.3;
       ctx.beginPath();
       ctx.moveTo(-7, 2);
@@ -472,224 +912,356 @@
       ctx.restore();
     }
 
-    function drawStage() {
-      const grad = ctx.createLinearGradient(0, 0, 0, H);
-      grad.addColorStop(0, '#162942');
-      grad.addColorStop(1, '#0A1320');
-      ctx.fillStyle = grad;
+    function drawSnowman(x, y) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(0.95, 0.95);
+
+      // Twig arms
+      ctx.strokeStyle = '#734827';
+      ctx.lineWidth = 1.8;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-5, -16); ctx.lineTo(-14, -22);
+      ctx.moveTo(5, -16); ctx.lineTo(14, -21);
+      ctx.stroke();
+
+      // Three snowballs
+      const balls = [
+        [0, -6, 9, 7.8],
+        [0, -17, 6.8, 6.2],
+        [0, -26.5, 5.2, 4.9]
+      ];
+      ctx.fillStyle = '#FAFBFD';
+      ctx.strokeStyle = '#B8CBE3';
+      ctx.lineWidth = 1;
+      for (const [bx, by, rx, ry] of balls) {
+        ctx.beginPath();
+        ctx.ellipse(bx, by, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Red scarf
+      ctx.fillStyle = '#D13B3D';
+      roundRectPath(-5.8, -23.5, 11.6, 3.2, 1.5);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(1.5, -21);
+      ctx.lineTo(4.8, -14.8);
+      ctx.lineTo(2.2, -14.4);
+      ctx.lineTo(0.3, -20.8);
+      ctx.closePath();
+      ctx.fill();
+
+      // Coal eyes & buttons
+      ctx.fillStyle = '#1D222B';
+      ctx.beginPath();
+      ctx.arc(-2, -27.5, 1, 0, Math.PI * 2);
+      ctx.arc(1.8, -27.5, 1, 0, Math.PI * 2);
+      ctx.arc(0, -18, 1.1, 0, Math.PI * 2);
+      ctx.arc(0, -14.5, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Carrot nose
+      ctx.fillStyle = '#F58220';
+      ctx.beginPath();
+      ctx.moveTo(0.2, -26.8);
+      ctx.lineTo(6.2, -25.8);
+      ctx.lineTo(0.2, -25.0);
+      ctx.closePath();
+      ctx.fill();
+
+      // Tiny top hat
+      ctx.fillStyle = '#182438';
+      roundRectPath(-6.2, -32.4, 12.4, 2.2, 1);
+      ctx.fill();
+      roundRectPath(-4.2, -38.2, 8.4, 6, 1.2);
+      ctx.fill();
+      ctx.fillStyle = '#4A96EB';
+      ctx.fillRect(-4.2, -34, 8.4, 1.5);
+
+      ctx.restore();
+    }
+
+    function renderSim() {
+      // Desktop dark alpine wallpaper with subtle light cone
+      const bg = ctx.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, '#0E1522');
+      bg.addColorStop(1, '#070A10');
+      ctx.fillStyle = bg;
       ctx.fillRect(0, 0, W, H);
 
-      // macOS Menu Bar
-      ctx.fillStyle = 'rgba(7, 13, 22, 0.86)';
-      ctx.fillRect(0, 0, W, menuBarH);
-      ctx.fillStyle = '#F4F7FB';
-      ctx.font = '600 12px -apple-system, BlinkMacSystemFont, sans-serif';
-      ctx.fillText('Notes', 18, 18);
-      ctx.fillStyle = '#A8B9CE';
-      ctx.font = '400 12px -apple-system, BlinkMacSystemFont, sans-serif';
-      ctx.fillText('File    Edit    View    Window', 68, 18);
-      ctx.fillStyle = '#F4F7FB';
-      ctx.fillText('Snowtop  19:58', W - 108, 18);
+      const glow = ctx.createRadialGradient(W * 0.5, 40, 10, W * 0.5, 120, 520);
+      glow.addColorStop(0, 'rgba(102, 194, 255, 0.12)');
+      glow.addColorStop(1, 'rgba(102, 194, 255, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, W, H);
 
-      // Simulated App Window
-      ctx.save();
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
-      ctx.shadowBlur = 24;
-      ctx.shadowOffsetY = 10;
-      ctx.fillStyle = '#F5F3EE';
-      drawRoundedRect(win.x, win.y, win.w, win.h, cornerR);
-      ctx.fill();
-      ctx.restore();
-
-      ctx.save();
-      drawRoundedRect(win.x, win.y, win.w, win.h, cornerR);
-      ctx.clip();
-      ctx.fillStyle = '#EAE7DF';
-      ctx.fillRect(win.x, win.y, win.w, 36);
-      ctx.fillStyle = '#D5D1C7';
-      ctx.fillRect(win.x, win.y + 36, win.w, 1);
-
-      const lights = [
-        [win.x + 20, '#ED6A5E'],
-        [win.x + 38, '#F4BF4F'],
-        [win.x + 56, '#61C554']
-      ];
-      for (const [lx, col] of lights) {
-        ctx.fillStyle = col;
-        ctx.beginPath();
-        ctx.arc(lx, win.y + 18, 5.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      ctx.fillStyle = '#2B3748';
-      ctx.font = '600 12.5px -apple-system, BlinkMacSystemFont, sans-serif';
-      ctx.fillText('Зимние заметки.md (перетащите заголовок)', win.x + 80, win.y + 22);
-
-      ctx.fillStyle = '#3E5066';
-      ctx.font = '400 13px -apple-system, BlinkMacSystemFont, sans-serif';
-      ctx.fillText('Прижмите окно вверх к строке меню или опустите вниз:', win.x + 24, win.y + 70);
-      ctx.fillText('снежная шапка меняет форму и не перекрывает кнопки управления.', win.x + 24, win.y + 92);
-      ctx.fillStyle = '#DEDAD0';
-      drawRoundedRect(win.x + 24, win.y + 114, 290, 12, 6);
-      ctx.fill();
-      drawRoundedRect(win.x + 24, win.y + 136, 380, 12, 6);
-      ctx.fill();
-      ctx.restore();
-
-      // Clip snow & flakes strictly below menu bar (y >= menuBarH)
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(0, menuBarH, W, H - menuBarH);
-      ctx.clip();
-
-      // Draw shovel behind snow lip when planted
-      if (shovel.attached) drawShovelSprite();
-
-      // Draw continuous snow drift along window roof
-      const upPts = [];
-      const dnPts = [];
-      for (let j = 0; j < win.w; j += 3) {
-        if (pile[j] > 0.12) {
-          const sp = driftSpan(win.y, j, win.w, pile[j]);
-          upPts.push({ x: win.x + j, y: sp.upperY });
-          dnPts.push({ x: win.x + j, y: sp.lowerY });
-        }
-      }
-      if (upPts.length > 2) {
+      // macOS Dock capsule at bottom (hidden only when main window is fullscreen)
+      if (mainWin.w < W * 0.96 || mainWin.alpha < 0.4) {
         ctx.save();
-        ctx.shadowColor = 'rgba(10, 20, 35, 0.25)';
-        ctx.shadowBlur = 3;
-        ctx.shadowOffsetY = 1;
-        ctx.fillStyle = 'rgba(249, 251, 255, 0.98)';
-        ctx.beginPath();
-        ctx.moveTo(upPts[0].x, upPts[0].y);
-        for (let k = 1; k < upPts.length; k++) {
-          const mx = (upPts[k - 1].x + upPts[k].x) / 2;
-          const my = (upPts[k - 1].y + upPts[k].y) / 2;
-          ctx.quadraticCurveTo(upPts[k - 1].x, upPts[k - 1].y, mx, my);
-        }
-        const lastUp = upPts[upPts.length - 1];
-        ctx.lineTo(lastUp.x, lastUp.y);
-        for (let k = dnPts.length - 1; k >= 0; k--) {
-          ctx.lineTo(dnPts[k].x, dnPts[k].y);
-        }
-        ctx.closePath();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+        ctx.shadowBlur = 20;
+        ctx.shadowOffsetY = 6;
+        ctx.fillStyle = 'rgba(24, 29, 39, 0.86)';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+        ctx.lineWidth = 1;
+        roundRectPath(dock.x, dock.y, dock.w, dock.h, dock.r);
         ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
+        const dockColors = ['#3B89E6', '#F4BF4F', '#29A9EA', '#1DB954', '#7C6CE0', '#E06C6C', '#62728A'];
+        const startX = dock.x + 24;
+        for (let i = 0; i < dockColors.length; i++) {
+          const ix = startX + i * 60;
+          const iy = dock.y + 10;
+          ctx.fillStyle = dockColors[i];
+          roundRectPath(ix, iy, 36, 36, 9);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.22)';
+          roundRectPath(ix + 6, iy + 6, 24, 10, 4);
+          ctx.fill();
+        }
+      }
+
+      // Main macOS Window
+      if (mainWin.alpha > 0.03) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, mainWin.alpha));
+        const rad = mainWin.y <= 2 ? 8 : 11;
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.58)';
+        ctx.shadowBlur = 32;
+        ctx.shadowOffsetY = 14;
+        ctx.fillStyle = '#151820';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+        ctx.lineWidth = 1;
+        roundRectPath(mainWin.x, mainWin.y, mainWin.w, mainWin.h, rad);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.save();
+        roundRectPath(mainWin.x, mainWin.y, mainWin.w, mainWin.h, rad);
+        ctx.clip();
+        ctx.fillStyle = '#1C202B';
+        ctx.fillRect(mainWin.x, mainWin.y, mainWin.w, 38);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+        ctx.fillRect(mainWin.x, mainWin.y + 38, mainWin.w, 1);
+
+        const lights = [
+          [mainWin.x + 20, '#ED6A5E'],
+          [mainWin.x + 38, '#F4BF4F'],
+          [mainWin.x + 56, '#61C554']
+        ];
+        for (const [lx, col] of lights) {
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(lx, mainWin.y + 19, 5.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.fillStyle = '#E6ECF5';
+        ctx.font = '600 13px -apple-system, BlinkMacSystemFont, sans-serif';
+        const winTitle = mainWin.y <= 3
+          ? 'Telegram: окно вплотную к строке меню (карниз 4 pt выше светофора, Dock очищен)'
+          : 'Зимние заметки.md (потяните заголовок окна, лопатку или снеговичка)';
+        ctx.fillText(winTitle, mainWin.x + 80, mainWin.y + 23);
+
+        ctx.fillStyle = '#9BA5B5';
+        ctx.font = '400 14px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.fillText('Снег копится на верхней грани и пропускает все клики сквозь себя.', mainWin.x + 26, mainWin.y + 76);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+        roundRectPath(mainWin.x + 26, mainWin.y + 100, Math.min(420, mainWin.w - 60), 14, 7);
+        ctx.fill();
+        roundRectPath(mainWin.x + 26, mainWin.y + 126, Math.min(540, mainWin.w - 60), 14, 7);
+        ctx.fill();
+        roundRectPath(mainWin.x + 26, mainWin.y + 152, Math.min(340, mainWin.w - 60), 14, 7);
+        ctx.fill();
+        ctx.restore();
         ctx.restore();
       }
 
-      if (!shovel.attached) drawShovelSprite();
+      if (state.snowEnabled) {
+        // Figures & drifts behind excluded front window
+        if (exclWin.alpha < 0.75) {
+          if (state.showShovel && shovel.attached) drawShovel(shovel.x, shovel.y, shovel.angle);
+          if (state.showSnowman) drawSnowman(snowman.x, snowman.y);
 
-      // Falling flakes
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-      for (const f of flakes) {
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-        ctx.fill();
+          if (mainWin.alpha > 0.35) {
+            drawDriftPolygon(mainWin.x, mainWin.y, Math.round(mainWin.w), winPile, false);
+          }
+          if (dockPile.some((v) => v > 0.2)) {
+            drawDriftPolygon(dock.x, dock.y, dock.w, dockPile, true);
+          }
+
+          if (state.showShovel && !shovel.attached) drawShovel(shovel.x, shovel.y, shovel.angle);
+        }
       }
-      ctx.restore();
+
+      // Excluded foreground window ("Dia Browser") masking everything behind it
+      if (exclWin.alpha > 0.03) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, exclWin.alpha));
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+        ctx.shadowBlur = 40;
+        ctx.shadowOffsetY = 16;
+        ctx.fillStyle = '#10131A';
+        ctx.strokeStyle = '#66C2FF';
+        ctx.lineWidth = 1.4;
+        roundRectPath(exclWin.x, exclWin.y, exclWin.w, exclWin.h, 12);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#181D27';
+        roundRectPath(exclWin.x + 1, exclWin.y + 1, exclWin.w - 2, 40, 11);
+        ctx.fill();
+
+        const lights = [
+          [exclWin.x + 22, '#ED6A5E'],
+          [exclWin.x + 40, '#F4BF4F'],
+          [exclWin.x + 58, '#61C554']
+        ];
+        for (const [lx, col] of lights) {
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(lx, exclWin.y + 20, 5.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '600 13.5px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.fillText('Dia Browser (добавлен в исключения Snowtop)', exclWin.x + 84, exclWin.y + 25);
+
+        ctx.fillStyle = 'rgba(102, 194, 255, 0.14)';
+        roundRectPath(exclWin.x + 34, exclWin.y + 72, 340, 32, 8);
+        ctx.fill();
+        ctx.fillStyle = '#BAE2FF';
+        ctx.font = '600 12.5px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.fillText('Щит исключений активен: поверх окна 0 снежинок', exclWin.x + 48, exclWin.y + 92);
+
+        ctx.fillStyle = '#A0A8B8';
+        ctx.font = '400 14px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.fillText('Сугробы задних окон, снежинки и фигурки полностью скрыты поверх этого приложения.', exclWin.x + 34, exclWin.y + 134);
+        ctx.restore();
+      }
+
+      // Falling snowflakes (masked over excluded window)
+      if (state.snowEnabled) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+        for (const f of flakes) {
+          if (exclWin.alpha > 0.5 && f.x >= exclWin.x - 2 && f.x <= exclWin.x + exclWin.w + 2 && f.y >= exclWin.y - 2 && f.y <= exclWin.y + exclWin.h + 2) {
+            continue;
+          }
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
 
-    const fallbackImg = document.querySelector('.stage-fallback');
+    const fallbackImg = document.querySelector('.sim-lcp-fallback');
     if (fallbackImg) fallbackImg.style.opacity = '0';
 
-    function loop() {
-      stepPhysics();
-      drawStage();
-      requestAnimationFrame(loop);
+    function simLoop() {
+      stepSim();
+      renderSim();
+      requestAnimationFrame(simLoop);
     }
-    drawStage();
-    requestAnimationFrame(loop);
+    renderSim();
+    requestAnimationFrame(simLoop);
   }
 
-  // 5. Interactive Seam Geometry Inspector
-  const btnFree = document.getElementById('seam-btn-free');
-  const btnDocked = document.getElementById('seam-btn-docked');
-  const winGroup = document.getElementById('seam-window-group');
-  const snowPath = document.getElementById('seam-snow-path');
-  const measureLine = document.getElementById('seam-Measure-line');
-  const measureText = document.getElementById('seam-measure-text');
-  const seamCaption = document.getElementById('seam-caption');
-
-  function setSeamMode(docked) {
-    if (!btnFree || !btnDocked || !winGroup || !snowPath || !seamCaption) return;
-    btnFree.classList.toggle('is-active', !docked);
-    btnFree.setAttribute('aria-pressed', String(!docked));
-    btnDocked.classList.toggle('is-active', docked);
-    btnDocked.setAttribute('aria-pressed', String(docked));
-
-    if (docked) {
-      winGroup.setAttribute('transform', 'translate(0, 0)');
-      snowPath.setAttribute('d', 'M48 44 L512 44 L512 52 C425 56, 330 50, 240 55 C155 59, 86 52, 48 50 Z');
-      if (measureLine) {
-        measureLine.setAttribute('y1', '44');
-        measureLine.setAttribute('y2', '56');
-      }
-      if (measureText) {
-        measureText.setAttribute('y', '60');
-        measureText.textContent = 'Тонкий карниз 2..4.4 pt (выше светофора на 38.5 pt)';
-      }
-      seamCaption.textContent = 'Когда окно упирается в строку меню (y = 33 pt), рост вверх останавливается на границе меню, а вдоль стыка появляется волнистый карниз до 4.4 pt, не задевая кнопки управления.';
-    } else {
-      winGroup.setAttribute('transform', 'translate(0, 52)');
-      snowPath.setAttribute('d', 'M48 48 C72 22, 145 18, 235 24 C325 30, 415 16, 512 46 L512 49 C395 48, 165 48, 48 49 Z');
-      if (measureLine) {
-        measureLine.setAttribute('y1', '74');
-        measureLine.setAttribute('y2', '96');
-      }
-      if (measureText) {
-        measureText.setAttribute('y', '88');
-        measureText.textContent = 'Сугроб растёт вверх до 10-18 pt над окном';
-      }
-      seamCaption.textContent = 'Над свободным окном снег копится вверх над крышей и повторяет радиус скругления углов (10 pt), заходя на кромку лишь на 1.8 pt для плотного контакта.';
-    }
-  }
-
-  if (btnFree && btnDocked) {
-    btnFree.addEventListener('click', () => setSeamMode(false));
-    btnDocked.addEventListener('click', () => setSeamMode(true));
-  }
-
-  // 6. Interactive Popover Mock (Tabs + Keyboard Arrow navigation + Power switch)
-  const powerSwitch = document.getElementById('mock-power-switch');
-  const mockStatus = document.getElementById('mock-sub-status');
-  if (powerSwitch && mockStatus) {
-    powerSwitch.addEventListener('click', () => {
-      const on = powerSwitch.getAttribute('aria-checked') !== 'true';
-      powerSwitch.setAttribute('aria-checked', String(on));
-      powerSwitch.classList.toggle('is-on', on);
-      mockStatus.textContent = on ? 'Снег идёт поверх окон' : 'Снегопад на паузе';
-    });
-  }
-
-  const tabs = Array.from(document.querySelectorAll('.mock-seg-btn[role="tab"]'));
-  function activateTab(nextTab, moveFocus) {
-    tabs.forEach((btn) => {
-      const active = btn === nextTab;
-      btn.classList.toggle('is-selected', active);
-      btn.setAttribute('aria-selected', String(active));
-      btn.tabIndex = active ? 0 : -1;
-      const panelId = btn.getAttribute('aria-controls');
-      const panel = panelId ? document.getElementById(panelId) : null;
-      if (panel) panel.hidden = !active;
-    });
-    if (moveFocus) nextTab.focus();
-  }
-
-  tabs.forEach((btn, idx) => {
-    btn.tabIndex = idx === 0 ? 0 : -1;
-    btn.addEventListener('click', () => activateTab(btn, false));
-    btn.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-        e.preventDefault();
-        const dir = e.key === 'ArrowRight' ? 1 : -1;
-        const nextIdx = (idx + dir + tabs.length) % tabs.length;
-        activateTab(tabs[nextIdx], true);
+  // Jump button from feature card to simulator scene
+  document.querySelectorAll('[data-jump-scene]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const targetScene = btn.getAttribute('data-jump-scene');
+      const simEl = document.getElementById('simulator');
+      if (simEl) simEl.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' });
+      if (targetScene && typeof selectSimulatorScene === 'function') {
+        selectSimulatorScene(targetScene);
       }
     });
   });
 
-  // 7. Live GitHub Releases Changelog with Loading, Empty, and Error states (R-27)
+  // 6. Interactive 3D Keycap Onboarding (#setup)
+  const stepData = [
+    {
+      tag: 'ШАГ 01 · УСТАНОВКА',
+      title: 'Перенесите Snowtop.app в Программы или запустите одну команду',
+      desc: 'Распакуйте скачанный архив и откройте Snowtop.app. В строке меню сразу появится снежинка, а поверх окон пойдёт мягкий снег. Если macOS при первом ручном запуске спросит подтверждение для инди-сборки, нажмите правым кликом по иконке и выберите «Открыть» (скрипт Терминала снимает карантин автоматически).',
+      pills: ['macOS 13+', 'Universal (Apple Silicon и Intel)', '0 разрешений']
+    },
+    {
+      tag: 'ШАГ 02 · ЛОПАТКА И СНЕГОВИК',
+      title: 'Чистите сугробы мышью и убирайте фигурки в один клик',
+      desc: 'Возьмите маленькую голубую лопатку мышью и проведите вдоль верхней кромки окна или панели Dock, чтобы счистить снег. Маленького снеговичка тоже можно переставить на любое место. Хотите чистый минимализм: нажмите правым кликом по снежинке в строке меню и снимите галочки «Показывать лопатку» или «Показывать снеговичка».',
+      pills: ['Правый клик по снежинке', 'Точный захват по силуэту', 'Пропускает клики вокруг']
+    },
+    {
+      tag: 'ШАГ 03 · СНЕГ НА ПАНЕЛИ DOCK',
+      title: 'Обтекание закруглённых концов Dock и авто-очистка',
+      desc: 'Когда вы скрываете открытые окна (Cmd+H или сворачивание), снег начинает укрывать стеклянную капсулу macOS Dock, плавно огибая её левый и правый торцы. Как только вы раскрываете любое приложение на весь рабочий экран, сугроб с Dock автоматически убирается.',
+      pills: ['Скрытие окон: Cmd+H', 'Обтекание радиуса 20 pt', 'Чистится той же лопаткой']
+    },
+    {
+      tag: 'ШАГ 04 · ИСКЛЮЧЕНИЯ И РЕПОРТ',
+      title: 'Отключите снег для любого рабочего приложения за 2 секунды',
+      desc: 'Откройте вкладку «Исключения» в меню снежинки и выберите любое запущенное приложение из списка Dock. Когда это приложение на переднем плане, поверх него скрываются и сугробы задних окон, и падающие снежинки, и фигурки. Во вкладке «Репорт» можно снять область экрана и отправить диагностику окна.',
+      pills: ['Сохранение по Bundle ID', 'Строгий z-order щит', 'Скриншот в буфер (Cmd+V)']
+    }
+  ];
+
+  const keycaps = Array.from(document.querySelectorAll('.mac-keycap[data-step]'));
+  const visScenes = Array.from(document.querySelectorAll('#spc-visual-box .vis-scene'));
+  const spcPanel = document.getElementById('step-stage-panel');
+  const spcTag = document.getElementById('spc-step-tag');
+  const spcTitle = document.getElementById('spc-title');
+  const spcDesc = document.getElementById('spc-desc');
+  const spcShortcuts = document.getElementById('spc-shortcuts');
+
+  function activateStep(idx, focusKey) {
+    const info = stepData[idx];
+    if (!info) return;
+    keycaps.forEach((k, i) => {
+      const on = i === idx;
+      k.classList.toggle('is-lit', on);
+      k.setAttribute('aria-selected', String(on));
+      k.tabIndex = on ? 0 : -1;
+      if (on && spcPanel) spcPanel.setAttribute('aria-labelledby', k.id);
+    });
+    visScenes.forEach((sc, i) => {
+      sc.hidden = i !== idx;
+    });
+    if (spcTag) spcTag.textContent = info.tag;
+    if (spcTitle) spcTitle.textContent = info.title;
+    if (spcDesc) spcDesc.textContent = info.desc;
+    if (spcShortcuts) {
+      spcShortcuts.innerHTML = '';
+      info.pills.forEach((p) => {
+        const span = document.createElement('span');
+        span.className = 'kbd-pill';
+        span.textContent = p;
+        spcShortcuts.appendChild(span);
+      });
+    }
+    if (focusKey && keycaps[idx]) keycaps[idx].focus();
+  }
+
+  keycaps.forEach((btn, idx) => {
+    btn.tabIndex = idx === 0 ? 0 : -1;
+    btn.addEventListener('click', () => activateStep(idx, false));
+    btn.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const dir = (e.key === 'ArrowRight' || e.key === 'ArrowDown') ? 1 : -1;
+        const next = (idx + dir + keycaps.length) % keycaps.length;
+        activateStep(next, true);
+      }
+    });
+  });
+
+  // 7. Live Releases Feed with Filter, Loading, Empty, and Error states (R-27)
   const loadingBox = document.getElementById('releases-loading');
   const errorBox = document.getElementById('releases-error');
   const errorText = document.getElementById('releases-error-text');
@@ -725,8 +1297,8 @@
       emptyBox.hidden = false;
       if (emptyText) {
         emptyText.textContent = q
-          ? `По запросу «${filterInput.value.trim()}» подходящих релизов не найдено.`
-          : 'В репозитории пока нет опубликованных релизов.';
+          ? `По запросу «${filterInput.value.trim()}» версии не найдены.`
+          : 'Опубликованных релизов пока нет.';
       }
       return;
     }
@@ -753,8 +1325,7 @@
 
       const notes = document.createElement('p');
       notes.className = 'release-notes';
-      const cleanBody = (rel.body || 'Релиз Snowtop для macOS.').replace(/\u2014/g, ':').trim();
-      notes.textContent = cleanBody;
+      notes.textContent = (rel.body || 'Обновление Snowtop для macOS.').replace(/\u2014/g, ':').trim();
 
       const links = document.createElement('div');
       links.className = 'release-links';
@@ -773,7 +1344,7 @@
         gh.href = rel.html_url;
         gh.target = '_blank';
         gh.rel = 'noopener noreferrer';
-        gh.textContent = 'Описание на GitHub';
+        gh.textContent = 'На странице GitHub';
         links.appendChild(gh);
       }
 
@@ -790,32 +1361,43 @@
     listEl.hidden = true;
 
     try {
-      let data = null;
+      let localSnap = [];
+      try {
+        const snapRes = await fetch('/releases.json');
+        if (snapRes.ok) {
+          const parsed = await snapRes.json();
+          if (Array.isArray(parsed)) localSnap = parsed;
+        }
+      } catch (_) {}
+
+      let remote = null;
       try {
         const res = await fetch('https://api.github.com/repos/LookForExcuses/snowtop/releases?per_page=12', {
           headers: { Accept: 'application/vnd.github+json' }
         });
         if (res.ok) {
-          data = await res.json();
+          const parsed = await res.json();
+          if (Array.isArray(parsed)) remote = parsed;
         }
       } catch (_) {}
 
-      if (!Array.isArray(data)) {
-        const fallbackRes = await fetch('/releases.json');
-        if (!fallbackRes.ok) {
-          throw new Error(`HTTP ${fallbackRes.status}`);
-        }
-        data = await fallbackRes.json();
+      if (remote && remote.length > 0) {
+        const seen = new Set(remote.map((r) => r.tag_name));
+        const merged = [...localSnap.filter((r) => !seen.has(r.tag_name)), ...remote];
+        allReleases = merged;
+      } else if (localSnap.length > 0) {
+        allReleases = localSnap;
+      } else {
+        throw new Error('источник релизов недоступен');
       }
 
-      allReleases = Array.isArray(data) ? data : [];
       loadingBox.hidden = true;
       renderReleases();
     } catch (err) {
       loadingBox.hidden = true;
       errorBox.hidden = false;
       if (errorText) {
-        errorText.textContent = `Не удалось загрузить релизы из GitHub API (${err && err.message ? err.message : 'ошибка сети'}). Проверьте соединение или откройте страницу релизов напрямую.`;
+        errorText.textContent = `Не удалось загрузить список версий (${err && err.message ? err.message : 'ошибка сети'}).`;
       }
     }
   }

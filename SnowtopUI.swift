@@ -103,6 +103,7 @@ final class PopoverViewModel: ObservableObject {
 
     var onClearSnow: (() -> Void)?
     var onResetShovel: (() -> Void)?
+    var onResetSnowman: (() -> Void)?
     var onHidePopover: (() -> Void)?
     var onShowPopover: (() -> Void)?
 
@@ -251,7 +252,7 @@ struct SnowtopPopoverView: View {
             Divider()
             footerBar
         }
-        .frame(width: 348, height: 452)
+        .frame(width: 348, height: 504)
     }
 
     private var headerBar: some View {
@@ -329,14 +330,15 @@ struct SnowtopPopoverView: View {
 
             Divider()
 
-            Toggle(isOn: $prefs.showShovel) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Маленькая лопатка на окне")
-                        .font(.system(size: 12, weight: .medium))
-                    Text("Перетащите мышью, чтобы счистить сугроб")
-                        .font(.system(size: 10.5))
-                        .foregroundColor(.secondary)
-                }
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle("Снег на панели Dock (когда окна скрыты)", isOn: $prefs.dockSnow)
+                    .font(.system(size: 12, weight: .medium))
+
+                Toggle("Маленькая лопатка для чистки снега", isOn: $prefs.showShovel)
+                    .font(.system(size: 12, weight: .medium))
+
+                Toggle("Маленький снеговичок в сугробе", isOn: $prefs.showSnowman)
+                    .font(.system(size: 12, weight: .medium))
             }
 
             HStack(spacing: 8) {
@@ -350,9 +352,11 @@ struct SnowtopPopoverView: View {
 
                 Button {
                     prefs.showShovel = true
+                    prefs.showSnowman = true
                     vm.onResetShovel?()
+                    vm.onResetSnowman?()
                 } label: {
-                    Label("Вернуть лопатку", systemImage: "arrow.uturn.backward")
+                    Label("Вернуть фигурки", systemImage: "arrow.uturn.backward")
                         .frame(maxWidth: .infinity)
                 }
                 .controlSize(.regular)

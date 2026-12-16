@@ -3,345 +3,519 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Snowtop для macOS: живой снег на крышах окон и мини-лопатка</title>
-  <meta name="description" content="Нативная утилита в строке меню macOS. Снег мягко ложится на верхнюю кромку открытых окон, не перекрывает кнопки управления и счищается маленькой лопаткой.">
+  <title>Snowtop для macOS: живой снег на окнах и панели Dock</title>
+  <meta name="description" content="Нативная утилита для строки меню macOS. Укрывает верхние грани окон и закруглённые края Dock мягким снегом, чистится маленькой лопаткой и настраивается в один клик.">
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <link rel="apple-touch-icon" href="/icon-256.png">
   <link rel="stylesheet" href="/styles.css">
+  <script>
+    window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
+    window.si = window.si || function () { (window.siq = window.siq || []).push(arguments); };
+  </script>
+  <script defer src="/_vercel/insights/script.js"></script>
+  <script defer src="/_vercel/speed-insights/script.js"></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Перейти к основному содержимому</a>
 
-  <header class="site-header">
-    <div class="shell header-inner">
-      <a class="brand" href="#playground">
-        <img src="/icon.svg" alt="" width="34" height="34" aria-hidden="true">
-        <span class="brand-text">
-          <span class="brand-name">Snowtop</span>
-          <span class="brand-meta">macOS 13+</span>
-        </span>
+  <div class="nav-outer">
+    <header class="pill-navbar">
+      <a class="brand" href="#top">
+        <img src="/icon.svg" alt="" width="30" height="30" aria-hidden="true">
+        <span class="brand-name">Snowtop</span>
       </a>
 
-      <nav class="primary-nav" id="primary-nav" aria-label="Основная навигация">
-        <a href="#playground">Интерактивная сцена</a>
-        <a href="#craft">Геометрия и интерфейс</a>
-        <a href="#releases">Журнал версий</a>
-        <a href="https://github.com/LookForExcuses/snowtop" target="_blank" rel="noopener noreferrer">Исходный код</a>
+      <nav class="nav-links" aria-label="Основная навигация">
+        <a href="#simulator">Как работает</a>
+        <a href="#setup">Установка и настройка</a>
+        <a href="#features">Возможности</a>
+        <a href="#releases">Версии</a>
+        <a href="https://github.com/LookForExcuses/snowtop" target="_blank" rel="noopener noreferrer">GitHub</a>
       </nav>
 
-      <div class="header-actions">
-        <button type="button" class="theme-btn" id="theme-toggle" aria-label="Переключить светлую или тёмную тему" aria-pressed="false">
-          <svg class="icon-sun" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-            <circle cx="10" cy="10" r="4" fill="none" stroke="currentColor" stroke-width="1.7"/>
-            <path d="M10 2v2.2M10 15.8V18M2 10h2.2M15.8 10H18M4.3 4.3l1.6 1.6M14.1 14.1l1.6 1.6M15.7 4.3l-1.6 1.6M5.9 14.1l-1.6 1.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+      <div class="nav-actions">
+        <button type="button" class="icon-pill-btn" id="theme-toggle" aria-label="Переключить светлую или тёмную тему" aria-pressed="false">
+          <svg class="icon-sun" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+            <circle cx="10" cy="10" r="3.8" fill="none" stroke="currentColor" stroke-width="1.7"/>
+            <path d="M10 2.2v2M10 15.8v2M2.2 10h2M15.8 10h2M4.5 4.5l1.4 1.4M14.1 14.1l1.4 1.4M15.5 4.5l-1.4 1.4M5.9 14.1l-1.4 1.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
           </svg>
-          <svg class="icon-moon" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-            <path d="M15.5 12.8A6.5 6.5 0 0 1 7.2 4.5a6.5 6.5 0 1 0 8.3 8.3Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+          <svg class="icon-moon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+            <path d="M15.4 12.6A6.3 6.3 0 0 1 7.4 4.6a6.3 6.3 0 1 0 8 8Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
           </svg>
-          <span class="theme-btn-text" id="theme-label">День</span>
+          <span id="theme-label">День</span>
         </button>
 
-        <button type="button" class="mobile-menu-btn" id="mobile-menu-btn" aria-expanded="false" aria-controls="mobile-drawer">
+        <a class="keycap-cta nav-cta" href="/downloads/Snowtop-1.1.0.zip" download>
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <path fill="currentColor" d="M11.6 8.5c0-1.6 1.3-2.4 1.4-2.5-.8-1.1-2-1.3-2.4-1.3-1-.1-2 .6-2.5.6s-1.3-.6-2.2-.6c-1.1 0-2.2.7-2.8 1.7-1.2 2.1-.3 5.2.8 6.8.6.8 1.2 1.7 2.1 1.7.8 0 1.2-.5 2.2-.5s1.3.5 2.2.5c.9 0 1.5-.8 2.1-1.6.7-1 .9-1.9 1-2-.1 0-1.9-.7-1.9-2.8ZM9.9 3.4c.5-.6.8-1.4.7-2.2-.7 0-1.6.5-2.1 1.1-.4.5-.8 1.3-.7 2.1.8.1 1.6-.4 2.1-1Z"/>
+          </svg>
+          <span>Скачать</span>
+        </a>
+
+        <button type="button" class="mobile-menu-trigger" id="mobile-menu-btn" aria-expanded="false" aria-controls="mobile-drawer">
           <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
             <path d="M3 5.5h14M3 10h14M3 14.5h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
           </svg>
           <span>Меню</span>
         </button>
       </div>
-    </div>
+    </header>
 
     <div class="mobile-drawer" id="mobile-drawer" hidden>
-      <nav class="shell mobile-nav-links" aria-label="Мобильная навигация">
-        <a href="#playground">Интерактивная сцена</a>
-        <a href="#craft">Геометрия и интерфейс</a>
-        <a href="#releases">Журнал версий</a>
+      <nav class="mobile-drawer-links" aria-label="Мобильная навигация">
+        <a href="#simulator">Как работает</a>
+        <a href="#setup">Установка и настройка</a>
+        <a href="#features">Возможности</a>
+        <a href="#releases">Версии</a>
         <a href="https://github.com/LookForExcuses/snowtop" target="_blank" rel="noopener noreferrer">Исходный код на GitHub</a>
       </nav>
     </div>
-  </header>
+  </div>
 
   <main id="main">
-    <section class="hero-section" id="playground">
-      <div class="shell hero-grid">
-        <div class="hero-copy">
-          <h1>Зимний снег на крышах окон macOS, с маленькой лопаткой в сугробе.</h1>
-          <p class="hero-lead">
-            Snowtop живёт в строке меню, пропускает сквозь себя все клики мыши и постепенно укрывает верхнюю кромку открытых окон мягким снегом. Когда окно прижато к строке меню, сугроб сжимается в аккуратный карниз и не закрывает кнопки управления.
-          </p>
+    <section class="hero" id="top">
+      <div class="hero-backdrop" aria-hidden="true">
+        <canvas id="hero-rays" width="1440" height="760"></canvas>
+      </div>
 
-          <div class="download-cluster">
-            <a class="btn-primary" id="download-zip-link" href="/downloads/Snowtop-1.0.0.zip" download>
-              <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-                <path d="M10 3v9.5m0 0-3.5-3.5M10 12.5l3.5-3.5M4 15.5h12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-              <span>Скачать Snowtop 1.0 (.zip)</span>
-            </a>
+      <div class="container hero-inner">
+        <h1>Живой снег на крышах окон и панели Dock.</h1>
+        <p class="hero-sub">
+          Нативная утилита в строке меню macOS. Укрывает верхние грани окон и закруглённые края Dock мягким снегом, пропускает все клики мыши, чистится маленькой лопаткой и настраивается в один клик.
+        </p>
 
-            <a class="btn-secondary" href="https://github.com/LookForExcuses/snowtop/releases/latest" target="_blank" rel="noopener noreferrer">
-              Страница релиза на GitHub
-            </a>
-          </div>
+        <div class="hero-cta-stack">
+          <a class="keycap-cta hero-cta-btn" href="/downloads/Snowtop-1.1.0.zip" download>
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <path fill="currentColor" d="M11.6 8.5c0-1.6 1.3-2.4 1.4-2.5-.8-1.1-2-1.3-2.4-1.3-1-.1-2 .6-2.5.6s-1.3-.6-2.2-.6c-1.1 0-2.2.7-2.8 1.7-1.2 2.1-.3 5.2.8 6.8.6.8 1.2 1.7 2.1 1.7.8 0 1.2-.5 2.2-.5s1.3.5 2.2.5c.9 0 1.5-.8 2.1-1.6.7-1 .9-1.9 1-2-.1 0-1.9-.7-1.9-2.8ZM9.9 3.4c.5-.6.8-1.4.7-2.2-.7 0-1.6.5-2.1 1.1-.4.5-.8 1.3-.7 2.1.8.1 1.6-.4 2.1-1Z"/>
+            </svg>
+            <span>Скачать для Mac</span>
+          </a>
 
-          <div class="install-box">
-            <div class="install-box-header">
-              <span class="install-label" id="cli-install-label">Установка одной командой (терминал и ИИ-агенты):</span>
-              <button type="button" class="copy-btn" id="copy-cmd-btn" aria-describedby="cli-install-label">
-                Скопировать команду
-              </button>
-            </div>
-            <pre class="install-code"><code id="install-cmd-text">curl -fsSL https://raw.githubusercontent.com/LookForExcuses/snowtop/main/install.sh | sh</code></pre>
-            <p class="install-specs">
-              Универсальный бинарник (Apple Silicon и Intel), macOS 13 или новее, лицензия MIT. Не требует разрешений Записи экрана или Универсального доступа.
-            </p>
+          <p class="hero-req-mono">macOS 13+ · Apple Silicon и Intel · Без системных разрешений</p>
+
+          <div class="hero-sub-links">
+            <button type="button" class="mono-link-btn" id="open-cli-modal">
+              Установить через Терминал
+            </button>
+            <span class="mono-sep" aria-hidden="true"></span>
+            <a class="mono-link" href="#setup">Как настроить за 30 сек</a>
           </div>
         </div>
+      </div>
+    </section>
 
-        <div class="stage-column">
-          <div class="stage-frame" id="desktop-stage-wrap">
-            <div class="stage-canvas-box">
+    <section class="sim-section" id="simulator">
+      <div class="container">
+        <div class="section-lead-pair">
+          <h2>Попробуйте все режимы прямо на экране.</h2>
+          <p>Переключайте сцены внизу, двигайте окно и лопатку мышью или нажмите на снежинку в строке меню.</p>
+        </div>
+
+        <div class="macos-frame-outer">
+          <div class="macos-screen" id="macos-screen">
+            <div class="sim-menubar">
+              <div class="sim-menubar-left">
+                <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                  <path fill="currentColor" d="M11.6 8.5c0-1.6 1.3-2.4 1.4-2.5-.8-1.1-2-1.3-2.4-1.3-1-.1-2 .6-2.5.6s-1.3-.6-2.2-.6c-1.1 0-2.2.7-2.8 1.7-1.2 2.1-.3 5.2.8 6.8.6.8 1.2 1.7 2.1 1.7.8 0 1.2-.5 2.2-.5s1.3.5 2.2.5c.9 0 1.5-.8 2.1-1.6.7-1 .9-1.9 1-2-.1 0-1.9-.7-1.9-2.8ZM9.9 3.4c.5-.6.8-1.4.7-2.2-.7 0-1.6.5-2.1 1.1-.4.5-.8 1.3-.7 2.1.8.1 1.6-.4 2.1-1Z"/>
+                </svg>
+                <strong id="sim-active-app-name">Notes</strong>
+                <span>Файл</span>
+                <span>Правка</span>
+                <span>Вид</span>
+                <span>Окно</span>
+              </div>
+
+              <div class="sim-menubar-right">
+                <button type="button" class="sim-snowflake-btn" id="sim-popover-trigger" aria-expanded="false" aria-controls="sim-live-popover" title="Открыть меню настроек Snowtop">
+                  <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
+                    <path d="M10 2v16M3.1 6l13.8 8M16.9 6 3.1 14M10 4.5 8 2.8M10 4.5l2-1.7M10 15.5 8 17.2M10 15.5l2 1.7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                  </svg>
+                  <span class="sim-snowflake-tag">Настроить</span>
+                </button>
+                <span class="sim-clock">Вт 19:42</span>
+              </div>
+            </div>
+
+            <div class="sim-canvas-stage">
               <img
-                class="stage-fallback"
+                class="sim-lcp-fallback"
                 src="/hero-stage.svg"
-                alt="Рабочий стол macOS: снег копится на верхней кромке окна, справа в сугроб воткнута голубая лопатка"
-                width="760"
-                height="440"
+                alt="Интерактивный экран macOS с сугробами на окне и панели Dock, снеговичком и голубой лопаткой"
+                width="1188"
+                height="620"
                 fetchpriority="high"
               >
               <canvas
-                id="snow-stage"
-                width="760"
-                height="440"
-                aria-label="Интерактивная демонстрация Snowtop: перетаскивайте окно или чистите снег лопаткой"
+                id="mac-sim-canvas"
+                width="1188"
+                height="620"
+                aria-label="Живая симуляция Snowtop на рабочем столе macOS"
               ></canvas>
+
+              <aside class="sim-popover" id="sim-live-popover" aria-label="Живое меню настроек Snowtop" hidden>
+                <div class="sp-head">
+                  <img src="/icon.svg" alt="" width="30" height="30" aria-hidden="true">
+                  <div class="sp-head-text">
+                    <div class="sp-title-line"><strong>Snowtop</strong> <span>v1.1.0</span></div>
+                    <span id="sp-status-line">Снег идёт поверх окон</span>
+                  </div>
+                  <button type="button" class="sp-switch is-on" id="sp-toggle-enabled" role="switch" aria-checked="true" aria-label="Включить снегопад">
+                    <span></span>
+                  </button>
+                </div>
+
+                <div class="sp-body">
+                  <div class="sp-slider-group">
+                    <label for="sp-range-intensity">
+                      <span>Интенсивность</span>
+                      <output id="sp-out-intensity" for="sp-range-intensity">Умеренный (240)</output>
+                    </label>
+                    <input type="range" id="sp-range-intensity" min="70" max="420" step="10" value="240">
+                  </div>
+
+                  <div class="sp-slider-group">
+                    <label for="sp-range-drift">
+                      <span>Высота сугробов</span>
+                      <output id="sp-out-drift" for="sp-range-drift">12 pt</output>
+                    </label>
+                    <input type="range" id="sp-range-drift" min="6" max="18" step="1" value="12">
+                  </div>
+
+                  <div class="sp-slider-group">
+                    <label for="sp-range-wind">
+                      <span>Боковой ветер</span>
+                      <output id="sp-out-wind" for="sp-range-wind">Штиль</output>
+                    </label>
+                    <input type="range" id="sp-range-wind" min="-1.2" max="1.2" step="0.2" value="0">
+                  </div>
+
+                  <div class="sp-toggles">
+                    <label class="sp-check-row" for="sp-chk-dock">
+                      <span>Снег на панели Dock</span>
+                      <input type="checkbox" id="sp-chk-dock" checked>
+                    </label>
+                    <label class="sp-check-row" for="sp-chk-shovel">
+                      <span>Маленькая лопатка</span>
+                      <input type="checkbox" id="sp-chk-shovel" checked>
+                    </label>
+                    <label class="sp-check-row" for="sp-chk-snowman">
+                      <span>Маленький снеговичок</span>
+                      <input type="checkbox" id="sp-chk-snowman" checked>
+                    </label>
+                  </div>
+
+                  <div class="sp-btn-row">
+                    <button type="button" class="sp-mini-btn" id="sp-btn-sweep">Почистить лопаткой</button>
+                    <button type="button" class="sp-mini-btn" id="sp-btn-clear">Стереть всё</button>
+                  </div>
+                </div>
+              </aside>
             </div>
 
-            <div class="stage-overlay-bar">
-              <span class="stage-hint" id="stage-status-hint">Потяните окно за заголовок или возьмите голубую лопатку</span>
-              <div class="stage-quick-btns">
-                <button type="button" class="stage-chip-btn" id="btn-snap-toggle">
-                  Прижать к меню
-                </button>
-                <button type="button" class="stage-chip-btn" id="btn-shovel-sweep">
-                  Счистить снег
-                </button>
-                <button type="button" class="stage-chip-btn" id="btn-pause-snow" aria-pressed="false">
-                  Пауза снега
-                </button>
+            <div class="sim-mode-bar">
+              <div class="sim-floating-tooltip" id="sim-mode-caption" aria-live="polite">
+                Свободное окно: снег ложится на крышу, в сугробе стоят снеговичок и лопатка
               </div>
-            </div>
-          </div>
 
-          <div class="stage-controls" aria-label="Параметры живой демонстрации">
-            <div class="control-group">
-              <label for="demo-intensity">Снегопад: <span id="demo-intensity-val">Умеренный</span></label>
-              <input type="range" id="demo-intensity" min="60" max="420" step="20" value="220">
-            </div>
-            <div class="control-group">
-              <label for="demo-drift">Высота сугроба: <span id="demo-drift-val">11 pt</span></label>
-              <input type="range" id="demo-drift" min="5" max="18" step="1" value="11">
-            </div>
-            <div class="control-group">
-              <label for="demo-wind">Ветер: <span id="demo-wind-val">Штиль</span></label>
-              <input type="range" id="demo-wind" min="-1.2" max="1.2" step="0.2" value="0">
+              <div class="sim-dock-row">
+                <div class="sim-mode-dock" role="tablist" aria-label="Сценарии работы Snowtop">
+                  <button type="button" role="tab" class="mode-dock-btn is-active" data-scene="window" aria-selected="true">
+                    <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+                      <rect x="2.5" y="4.5" width="15" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/>
+                      <path d="M3 8h14" stroke="currentColor" stroke-width="1.4"/>
+                    </svg>
+                    <span>Крыши окон</span>
+                  </button>
+
+                  <button type="button" role="tab" class="mode-dock-btn" data-scene="maximized" aria-selected="false">
+                    <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+                      <rect x="2" y="3" width="16" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/>
+                      <path d="M5 7h2.5V4.5M15 13h-2.5v2.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                    <span>Полный экран</span>
+                  </button>
+
+                  <button type="button" role="tab" class="mode-dock-btn" data-scene="dock" aria-selected="false">
+                    <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+                      <rect x="2.5" y="12" width="15" height="5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/>
+                      <path d="M4 11.5c2-2 4-1.5 6-1.8 2-.2 4-.8 6 1.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                    </svg>
+                    <span>Снег на Dock</span>
+                  </button>
+
+                  <button type="button" role="tab" class="mode-dock-btn" data-scene="popover" aria-selected="false">
+                    <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+                      <path d="M4 6h12M4 10h12M4 14h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                      <circle cx="8" cy="6" r="2" fill="currentColor"/>
+                      <circle cx="13" cy="10" r="2" fill="currentColor"/>
+                      <circle cx="7" cy="14" r="2" fill="currentColor"/>
+                    </svg>
+                    <span>Настройки</span>
+                  </button>
+
+                  <button type="button" role="tab" class="mode-dock-btn" data-scene="excluded" aria-selected="false">
+                    <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+                      <path d="M10 2.5 16 5v4.6c0 3.9-2.6 6.8-6 7.9-3.4-1.1-6-4-6-7.9V5l6-2.5Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+                    </svg>
+                    <span>Исключения</span>
+                  </button>
+                </div>
+
+                <div class="sim-playback-controls">
+                  <button type="button" class="sim-ctrl-pill" id="btn-autoplay-scenes" aria-pressed="true">
+                    Авто-обзор: Вкл
+                  </button>
+                  <button type="button" class="sim-ctrl-pill" id="btn-pause-sim" aria-pressed="false">
+                    Пауза снега
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <section class="craft-section" id="craft">
-      <div class="shell craft-layout">
-        <div class="seam-inspector">
-          <h2>Точная геометрия стыка: светофор и заголовки всегда открыты</h2>
-          <p class="section-prose">
-            В компактных окнах macOS (например, в Telegram) между верхней гранью окна и кнопками закрытия остаётся всего 5.5 pt. Snowtop вычисляет свободный зазор до строки меню в каждой точке крыши и меняет форму снежной шапки без скачков.
+    <section class="setup-section" id="setup">
+      <div class="container setup-grid">
+        <div class="setup-copy">
+          <span class="eyebrow-mono">БЫСТРЫЙ СТАРТ</span>
+          <h2>Скачать и настроить под себя за 30 секунд.</h2>
+          <p class="setup-prose">
+            Никаких сложных конфигураций и системных запросов. Выберите любую клавишу шага, чтобы посмотреть, как устроена установка и управление фигурками.
           </p>
 
-          <div class="seam-mode-switch" role="group" aria-label="Режим положения окна">
-            <button type="button" class="seam-tab is-active" id="seam-btn-free" aria-pressed="true">
-              Свободное окно (есть место сверху)
-            </button>
-            <button type="button" class="seam-tab" id="seam-btn-docked" aria-pressed="false">
-              Вплотную к строке меню (0 pt зазора)
+          <div class="setup-cta-row">
+            <a class="keycap-cta" href="/downloads/Snowtop-1.1.0.zip" download>
+              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+                <path fill="currentColor" d="M11.6 8.5c0-1.6 1.3-2.4 1.4-2.5-.8-1.1-2-1.3-2.4-1.3-1-.1-2 .6-2.5.6s-1.3-.6-2.2-.6c-1.1 0-2.2.7-2.8 1.7-1.2 2.1-.3 5.2.8 6.8.6.8 1.2 1.7 2.1 1.7.8 0 1.2-.5 2.2-.5s1.3.5 2.2.5c.9 0 1.5-.8 2.1-1.6.7-1 .9-1.9 1-2-.1 0-1.9-.7-1.9-2.8ZM9.9 3.4c.5-.6.8-1.4.7-2.2-.7 0-1.6.5-2.1 1.1-.4.5-.8 1.3-.7 2.1.8.1 1.6-.4 2.1-1Z"/>
+              </svg>
+              <span>Скачать Snowtop 1.1 (.zip)</span>
+            </a>
+            <button type="button" class="ghost-pill-btn" id="open-cli-modal-2">
+              Команда для Терминала
             </button>
           </div>
 
-          <figure class="seam-diagram-card">
-            <svg id="seam-svg" viewBox="0 0 560 220" width="560" height="220" role="img" aria-labelledby="seam-svg-title">
-              <title id="seam-svg-title">Схема разреза верхней кромки окна и снежного сугроба</title>
-              <rect x="0" y="0" width="560" height="44" class="svg-menubar"/>
-              <text x="20" y="27" class="svg-menubar-label">Строка меню macOS (y = 33 pt)</text>
+          <div class="keycap-grid" role="tablist" aria-label="Шаги установки и настройки">
+            <button type="button" role="tab" class="mac-keycap is-lit" id="step-tab-1" aria-selected="true" aria-controls="step-stage-panel" data-step="0">
+              <span class="key-num">01</span>
+              <strong>Запуск в 1 клик</strong>
+              <small>Из архива или Терминала</small>
+            </button>
 
-              <g id="seam-window-group" transform="translate(0, 52)">
-                <rect x="44" y="44" width="472" height="128" rx="18" class="svg-win-body"/>
-                <line x1="44" y1="44" x2="516" y2="44" class="svg-guide-line" stroke-dasharray="4 4"/>
-                <circle cx="82" cy="74" r="10" fill="#ED6A5E"/>
-                <circle cx="112" cy="74" r="10" fill="#F4BF4F"/>
-                <circle cx="142" cy="74" r="10" fill="#61C554"/>
-                <text x="174" y="79" class="svg-win-title">Заголовок окна (начинается с +5.5 pt)</text>
+            <button type="button" role="tab" class="mac-keycap" id="step-tab-2" aria-selected="false" aria-controls="step-stage-panel" data-step="1">
+              <span class="key-num">02</span>
+              <strong>Лопатка и снеговик</strong>
+              <small>Включить, двигать, убрать</small>
+            </button>
 
-                <path id="seam-snow-path" d="M48 48 C72 22, 145 18, 235 24 C325 30, 415 16, 512 46 L512 49 C395 48, 165 48, 48 49 Z" class="svg-snow-fill"/>
-              </g>
+            <button type="button" role="tab" class="mac-keycap" id="step-tab-3" aria-selected="false" aria-controls="step-stage-panel" data-step="2">
+              <span class="key-num">03</span>
+              <strong>Снег на панели Dock</strong>
+              <small>Обтекание краёв и авто-очистка</small>
+            </button>
 
-              <g id="seam-callout-group">
-                <line id="seam-Measure-line" x1="150" y1="74" x2="150" y2="96" class="svg-callout-stroke"/>
-                <text id="seam-measure-text" x="162" y="88" class="svg-callout-label">Сугроб растёт вверх до 10-18 pt над окном</text>
-              </g>
-            </svg>
-            <figcaption id="seam-caption">
-              Над свободным окном снег копится вверх над крышей и повторяет радиус скругления углов (10 pt), заходя на кромку лишь на 1.8 pt для плотного контакта.
-            </figcaption>
-          </figure>
+            <button type="button" role="tab" class="mac-keycap" id="step-tab-4" aria-selected="false" aria-controls="step-stage-panel" data-step="3">
+              <span class="key-num">04</span>
+              <strong>Чистые рабочие окна</strong>
+              <small>Исключения и баг-репорт</small>
+            </button>
+          </div>
         </div>
 
-        <div class="popover-showcase">
-          <h2>Нативное окно в строке меню, исключения и диагностика</h2>
-          <p class="section-prose">
-            Клик по снежинке в статус-баре открывает нативный SwiftUI Popover. Переключите вкладки макета ниже, чтобы посмотреть управление погодой, список исключений по Bundle ID и встроенную отправку баг-репортов со скриншотом.
-          </p>
+        <div class="setup-preview-card" id="step-stage-panel" role="tabpanel" aria-labelledby="step-tab-1">
+          <div class="spc-visual" id="spc-visual-box" data-visual="0">
+            <div class="vis-scene vis-install">
+              <div class="vis-app-tile">
+                <img src="/icon.svg" alt="" width="56" height="56" aria-hidden="true">
+                <span>Snowtop.app</span>
+              </div>
+              <div class="vis-arrow-track" aria-hidden="true">
+                <span class="vis-pulse-dot"></span>
+              </div>
+              <div class="vis-folder-tile">
+                <svg viewBox="0 0 48 48" width="52" height="52" aria-hidden="true">
+                  <path d="M6 13a4 4 0 0 1 4-4h10l4 4h14a4 4 0 0 1 4 4v18a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4V13Z" fill="#3B89E6" opacity="0.9"/>
+                  <rect x="6" y="17" width="36" height="22" rx="4" fill="#63AEFF"/>
+                </svg>
+                <span>/Applications</span>
+              </div>
+            </div>
 
-          <div class="mac-popover-mock" aria-label="Интерактивный макет меню Snowtop">
-            <div class="mock-header">
-              <img src="/icon.svg" alt="" width="34" height="34" aria-hidden="true">
-              <div class="mock-title-wrap">
-                <div class="mock-title-row">
-                  <strong>Snowtop</strong>
-                  <span>v1.0.0</span>
+            <div class="vis-scene vis-figures" hidden>
+              <div class="vis-context-menu">
+                <div class="vcm-item"><span>Пауза снегопада</span></div>
+                <div class="vcm-item is-checked"><span>✓ Показывать лопатку</span></div>
+                <div class="vcm-item is-checked"><span>✓ Показывать снеговичка</span></div>
+                <div class="vcm-item is-checked"><span>✓ Снег на панели Dock</span></div>
+                <div class="vcm-sep"></div>
+                <div class="vcm-item"><span>Стереть сугробы</span></div>
+              </div>
+            </div>
+
+            <div class="vis-scene vis-dock-anim" hidden>
+              <div class="vis-dock-capsule">
+                <div class="vis-dock-snow-cap"></div>
+                <span class="vd-icon" style="background:#3B89E6"></span>
+                <span class="vd-icon" style="background:#5AC959"></span>
+                <span class="vd-icon" style="background:#F4BF4F"></span>
+                <span class="vd-icon" style="background:#ED6A5E"></span>
+                <span class="vd-icon" style="background:#8E7CC3"></span>
+              </div>
+              <p class="vis-dock-caption">Окна скрыты (Cmd+H): снег мягко огибает закруглённые торцы Dock и убирается при полном раскрытии окна</p>
+            </div>
+
+            <div class="vis-scene vis-excl-list" hidden>
+              <div class="vel-card">
+                <div class="vel-row">
+                  <span class="vel-badge">Dia Browser</span>
+                  <code>company.thebrowser.dia</code>
+                  <span class="vel-pill">Снег скрыт</span>
                 </div>
-                <span class="mock-sub" id="mock-sub-status">Снег идёт поверх окон</span>
+                <div class="vel-row">
+                  <span class="vel-badge">Final Cut Pro</span>
+                  <code>com.apple.FinalCut</code>
+                  <span class="vel-pill">Снег скрыт</span>
+                </div>
               </div>
-              <button type="button" class="mock-switch is-on" id="mock-power-switch" role="switch" aria-checked="true" aria-label="Включить снегопад в макете">
-                <span class="mock-switch-knob"></span>
-              </button>
-            </div>
-
-            <div class="mock-segmented" role="tablist" aria-label="Вкладки интерфейса Snowtop">
-              <button type="button" role="tab" class="mock-seg-btn is-selected" id="tab-btn-weather" aria-selected="true" aria-controls="panel-weather">Погода</button>
-              <button type="button" role="tab" class="mock-seg-btn" id="tab-btn-excl" aria-selected="false" aria-controls="panel-excl">Исключения</button>
-              <button type="button" role="tab" class="mock-seg-btn" id="tab-btn-rep" aria-selected="false" aria-controls="panel-rep">Репорт</button>
-            </div>
-
-            <div class="mock-panel" id="panel-weather" role="tabpanel" aria-labelledby="tab-btn-weather">
-              <div class="mock-row">
-                <span>Интенсивность снега</span>
-                <span class="mock-val">Умеренный (260)</span>
-              </div>
-              <div class="mock-bar"><span style="width: 52%"></span></div>
-
-              <div class="mock-row">
-                <span>Высота сугробов</span>
-                <span class="mock-val">10 pt</span>
-              </div>
-              <div class="mock-bar"><span style="width: 40%"></span></div>
-
-              <div class="mock-row">
-                <span>Маленькая лопатка на окне</span>
-                <span class="mock-pill-on">Вкл</span>
-              </div>
-
-              <p class="mock-note">
-                Правый клик по иконке в строке меню открывает быстрые действия: пауза, очистка всех сугробов и возврат лопатки на место.
-              </p>
-            </div>
-
-            <div class="mock-panel" id="panel-excl" role="tabpanel" aria-labelledby="tab-btn-excl" hidden>
-              <p class="mock-note">
-                Исключённые окна работают как непрозрачный щит по глубине (z-order): когда такое окно на переднем плане, поверх него скрываются сугробы задних окон, снежинки и лопатка.
-              </p>
-              <ul class="mock-app-list">
-                <li>
-                  <span class="mock-app-dot"></span>
-                  <div>
-                    <strong>Dia Browser</strong>
-                    <small>company.thebrowser.dia</small>
-                  </div>
-                  <span class="mock-tag">Скрыт снег</span>
-                </li>
-                <li>
-                  <span class="mock-app-dot"></span>
-                  <div>
-                    <strong>Final Cut Pro</strong>
-                    <small>com.apple.FinalCut</small>
-                  </div>
-                  <span class="mock-tag">Скрыт снег</span>
-                </li>
-              </ul>
-            </div>
-
-            <div class="mock-panel" id="panel-rep" role="tabpanel" aria-labelledby="tab-btn-rep" hidden>
-              <p class="mock-note">
-                Если в редком приложении нестандартная рамка окна: выберите его из списка открытых, выделите область экрана встроенной кнопкой и откройте готовый Issue на GitHub. Скриншот уже будет в буфере обмена для вставки через Cmd+V.
-              </p>
-              <div class="mock-code-snippet">
-                Приложение: Telegram (com.tdesktop.Telegram)<br>
-                Окно: x=0, y=33, w=1512, h=864 (menuBarH=33)
-              </div>
-            </div>
-
-            <div class="mock-footer">
-              <span>Автообновление из GitHub Releases</span>
-              <a href="https://github.com/LookForExcuses/snowtop/issues/new?labels=app-compat" target="_blank" rel="noopener noreferrer">Открыть Issue</a>
             </div>
           </div>
+
+          <div class="spc-text">
+            <span class="spc-step-tag" id="spc-step-tag">ШАГ 01 · УСТАНОВКА</span>
+            <h3 id="spc-title">Перенесите Snowtop.app в Программы или запустите одну команду</h3>
+            <p id="spc-desc">
+              Распакуйте скачанный архив и откройте Snowtop.app. В строке меню сразу появится снежинка, а поверх окон пойдёт мягкий снег. Если macOS при первом ручном запуске спросит подтверждение для инди-сборки, нажмите правым кликом по иконке и выберите «Открыть» (установка через команду Терминала снимает карантин автоматически).
+            </p>
+            <div class="spc-shortcut-row" id="spc-shortcuts">
+              <span class="kbd-pill">macOS 13+</span>
+              <span class="kbd-pill">Universal (M1-M4 и Intel)</span>
+              <span class="kbd-pill">0 разрешений</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="features-section" id="features">
+      <div class="container">
+        <div class="section-lead-pair">
+          <h2>Детали, за которые любят нативные Mac-утилиты.</h2>
+          <p>Каждый пиксель кромки, перекрытия и интерактивных фигурок выверен под реальную работу.</p>
+        </div>
+
+        <div class="ray-feature-grid">
+          <article class="ray-card ray-card-wide">
+            <div class="ray-card-copy">
+              <span class="eyebrow-mono">ГЕОМЕТРИЯ КРОМКИ</span>
+              <h3>Не закрывает светофор и названия чатов даже у строки меню</h3>
+              <p>
+                В компактных заголовках (например, в Telegram) между верхним краем окна и кнопками закрытия остаётся всего 5.5 pt. Когда окно упирается в строку меню, сугроб сжимается в волнистый карниз толщиной 2..4.4 pt строго выше кнопок, а на свободных окнах вырастает вверх над крышей.
+              </p>
+            </div>
+            <div class="ray-card-action">
+              <button type="button" class="ghost-pill-btn" data-jump-scene="maximized">
+                Показать на симуляторе
+              </button>
+            </div>
+          </article>
+
+          <article class="ray-card">
+            <span class="eyebrow-mono">ИНТЕРАКТИВНЫЕ ФИГУРКИ</span>
+            <h3>Мини-лопатка и снеговичок с точным захватом</h3>
+            <p>
+              Лопатка реально счищает снег с любого окна и с панели Dock. Прозрачное поле вокруг фигурок пропускает все клики мыши (радиус захвата только по самому силуэту), а обе фигурки можно убрать или вернуть в один клик.
+            </p>
+          </article>
+
+          <article class="ray-card">
+            <span class="eyebrow-mono">ОБРАТНАЯ СВЯЗЬ И ОБНОВЛЕНИЯ</span>
+            <h3>Автообновление и баг-репорт со скриншотом</h3>
+            <p>
+              Snowtop сам проверяет новые релизы раз в сутки и обновляет себя на месте. Если в редком приложении нестандартная рамка окна, встроенная вкладка «Репорт» делает снимок области, копирует PNG в буфер обмена (Cmd+V) и открывает готовый Issue.
+            </p>
+          </article>
         </div>
       </div>
     </section>
 
     <section class="releases-section" id="releases">
-      <div class="shell">
-        <div class="releases-header">
+      <div class="container">
+        <div class="releases-top">
           <div>
-            <h2>Журнал релизов и сборок</h2>
-            <p class="section-prose">
-              Прямой список опубликованных версий из репозитория LookForExcuses/snowtop. Приложение проверяет этот же источник раз в сутки и обновляет себя на месте.
-            </p>
+            <h2>Журнал версий</h2>
+            <p class="releases-sub">История обновлений Snowtop из репозитория LookForExcuses/snowtop.</p>
           </div>
 
-          <div class="filter-field">
-            <label for="release-filter">Поиск по номеру версии или описанию</label>
-            <div class="filter-input-row">
-              <input type="search" id="release-filter" placeholder="Например: 1.0.0 или shovel" autocomplete="off">
-              <button type="button" class="btn-subtle" id="release-reload-btn">Обновить</button>
+          <div class="filter-box">
+            <label for="release-filter">Фильтр по версии или изменениям</label>
+            <div class="filter-controls">
+              <input type="search" id="release-filter" placeholder="Например: 1.1.0 или Dock" autocomplete="off">
+              <button type="button" class="ghost-pill-btn" id="release-reload-btn">Обновить</button>
             </div>
           </div>
         </div>
 
-        <div class="state-box" id="releases-loading" role="status" aria-live="polite">
-          Загружаем список опубликованных релизов из GitHub API...
+        <div class="state-card" id="releases-loading" role="status" aria-live="polite">
+          Загружаем список опубликованных релизов...
         </div>
 
-        <div class="state-box state-error" id="releases-error" role="alert" hidden>
-          <p id="releases-error-text">Не удалось получить список релизов из GitHub API.</p>
-          <div class="state-actions">
-            <button type="button" class="btn-subtle" id="releases-retry-btn">Повторить запрос</button>
-            <a class="btn-subtle" href="https://github.com/LookForExcuses/snowtop/releases" target="_blank" rel="noopener noreferrer">Открыть релизы на GitHub</a>
+        <div class="state-card state-card-error" id="releases-error" role="alert" hidden>
+          <p id="releases-error-text">Не удалось получить список релизов.</p>
+          <div class="state-btn-row">
+            <button type="button" class="ghost-pill-btn" id="releases-retry-btn">Повторить запрос</button>
+            <a class="ghost-pill-btn" href="https://github.com/LookForExcuses/snowtop/releases" target="_blank" rel="noopener noreferrer">Открыть на GitHub</a>
           </div>
         </div>
 
-        <div class="state-box" id="releases-empty" role="status" hidden>
+        <div class="state-card" id="releases-empty" role="status" hidden>
           <p id="releases-empty-text">По вашему запросу версии не найдены.</p>
-          <button type="button" class="btn-subtle" id="releases-clear-filter-btn">Сбросить фильтр</button>
+          <button type="button" class="ghost-pill-btn" id="releases-clear-filter-btn">Сбросить фильтр</button>
         </div>
 
-        <ol class="release-list" id="release-list" hidden></ol>
+        <ol class="releases-grid" id="release-list" hidden></ol>
       </div>
     </section>
   </main>
 
   <footer class="site-footer">
-    <div class="shell footer-inner">
-      <div class="footer-brand">
+    <div class="container footer-row">
+      <div class="footer-left">
+        <img src="/icon.svg" alt="" width="24" height="24" aria-hidden="true">
         <strong>Snowtop</strong>
-        <span>Открытая утилита для macOS, лицензия MIT. Автор: Oleg Gaponov.</span>
+        <span>Открытая утилита для macOS (MIT). Автор: Oleg Gaponov.</span>
       </div>
-      <div class="footer-links">
-        <a href="/downloads/Snowtop-1.0.0.zip" download>Скачать v1.0.0 (.zip)</a>
-        <a href="/install.sh">Скрипт install.sh</a>
-        <a href="https://github.com/LookForExcuses/snowtop" target="_blank" rel="noopener noreferrer">GitHub репозиторий</a>
+      <div class="footer-right">
+        <a href="/downloads/Snowtop-1.1.0.zip" download>Скачать v1.1.0 (.zip)</a>
+        <a href="/install.sh">install.sh</a>
+        <a href="https://github.com/LookForExcuses/snowtop" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a href="https://github.com/LookForExcuses/snowtop/blob/main/AGENTS.md" target="_blank" rel="noopener noreferrer">AGENTS.md</a>
       </div>
     </div>
   </footer>
+
+  <div class="modal-backdrop" id="cli-modal" role="dialog" aria-modal="true" aria-labelledby="cli-modal-title" hidden>
+    <div class="modal-card">
+      <h2 id="cli-modal-title">Установка через Терминал</h2>
+      <p class="modal-desc">
+        Выполните эту команду в Терминале macOS (или передайте её вашему ИИ-агенту). Скрипт скачает свежий универсальный билд Snowtop 1.1.0 в /Applications, снимет атрибут карантина и сразу запустит снег:
+      </p>
+
+      <label class="modal-field-label" for="cli-command-input">macOS Terminal / Zsh</label>
+      <div class="modal-cmd-box">
+        <input type="text" id="cli-command-input" readonly value="curl -fsSL https://snowtop-chi.vercel.app/install.sh | sh">
+        <button type="button" class="modal-copy-btn" id="modal-copy-btn" aria-label="Скопировать команду установки">
+          <span id="modal-copy-label">Копировать</span>
+        </button>
+      </div>
+
+      <button type="button" class="keycap-cta modal-close-btn" id="close-cli-modal">
+        Закрыть
+      </button>
+    </div>
+  </div>
 </body>
 </html>

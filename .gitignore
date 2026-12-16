@@ -1,6 +1,7 @@
 dist/
 snowtop
 .DS_Store
-web/downloads/
 .vercel
 web/.vercel
+.env*.local
+web/.env*.local

@@ -97,8 +97,33 @@ struct TestRunner {
         expect(prefs.wind == -1.2, "wind clamped to -1.2")
         let prefsReloaded = SnowPreferences(defaults: defaults)
         expect(prefsReloaded.flakeLimit == 480 && prefsReloaded.maxDrift == 5 && prefsReloaded.wind == -1.2, "SnowPreferences persisted")
-        prefsReloaded.resetWeather()
-        expect(prefsReloaded.flakeLimit == 260 && prefsReloaded.maxDrift == 10 && prefsReloaded.wind == 0, "SnowPreferences reset works")
+        prefsReloaded.showShovel = false
+        prefsReloaded.showSnowman = false
+        prefsReloaded.dockSnow = false
+        let prefsToggles = SnowPreferences(defaults: defaults)
+        expect(!prefsToggles.showShovel && !prefsToggles.showSnowman && !prefsToggles.dockSnow, "Shovel, Snowman and Dock toggles persisted")
+        prefsToggles.resetWeather()
+        expect(prefsToggles.flakeLimit == 260 && prefsToggles.maxDrift == 10 && prefsToggles.wind == 0 && prefsToggles.showShovel && prefsToggles.showSnowman && prefsToggles.dockSnow, "SnowPreferences reset works")
+
+        // 6. Dock snow visibility & rounded end wrapping
+        let screenSize = CGSize(width: 1920, height: 1080)
+        let dockCapsule = CGRect(x: 373, y: 997, width: 1173, height: 78)
+        // All apps hidden -> Dock snow active
+        expect(shouldShowDockSnow(screenSize: screenSize, menuBarH: 30, bottomInset: 85, dockRect: dockCapsule, appWindowRects: []), "Dock snow active when all apps hidden")
+        // Small floating window above Dock -> Dock snow active
+        expect(shouldShowDockSnow(screenSize: screenSize, menuBarH: 30, bottomInset: 85, dockRect: dockCapsule, appWindowRects: [CGRect(x: 400, y: 150, width: 600, height: 420)]), "Dock snow active with small non-overlapping window")
+        // Maximized / fully expanded app window -> Dock snow cleared
+        expect(!shouldShowDockSnow(screenSize: screenSize, menuBarH: 30, bottomInset: 85, dockRect: dockCapsule, appWindowRects: [CGRect(x: 0, y: 30, width: 1920, height: 965)]), "Dock snow cleared when any app is fully expanded")
+        // Native fullscreen (bottomInset = 0) -> Dock snow cleared
+        expect(!shouldShowDockSnow(screenSize: screenSize, menuBarH: 30, bottomInset: 0, dockRect: dockCapsule, appWindowRects: []), "Dock snow cleared when Dock is hidden in fullscreen")
+        // Window overlapping Dock -> Dock snow cleared
+        expect(!shouldShowDockSnow(screenSize: screenSize, menuBarH: 30, bottomInset: 85, dockRect: dockCapsule, appWindowRects: [CGRect(x: 500, y: 600, width: 700, height: 420)]), "Dock snow cleared when window overlaps Dock")
+
+        // Rounded Dock end wrap check (ix=4 inside 20pt Dock corner radius)
+        let dockEndSpan = driftVerticalSpan(windowTop: 997, menuBarH: 30, ix: 4, width: 1173, pileHeight: 10, isDock: true)
+        let dockMidSpan = driftVerticalSpan(windowTop: 997, menuBarH: 30, ix: 500, width: 1173, pileHeight: 10, isDock: true)
+        expect(dockEndSpan.upperY > dockMidSpan.upperY + 5, "Dock snow curves downward along rounded capsule ends")
+        expect(dockEndSpan.lowerY - dockEndSpan.upperY >= 3.5, "Dock end wrap retains visible snow thickness around capsule corner")
 
         print("ALL TESTS PASSED")
     }
