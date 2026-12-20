@@ -1,23 +1,103 @@
 import Cocoa
 import SwiftUI
 import ServiceManagement
+import Combine
 
 let repo = "LookForExcuses/snowtop"
-let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.1.0"
+let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.2.0"
 let dockSurfaceID = -900_001
 
-struct Flake { var x: CGFloat; var y: CGFloat; var r: CGFloat; var vy: CGFloat; var ph: CGFloat; var sw: CGFloat }
-struct Win { var id: Int; var rect: CGRect; var pid: Int32 = 0; var real: CGRect = .zero; var excluded = false; var isDock = false; var zi = 0 }
+struct Flake {
+    var x: CGFloat
+    var y: CGFloat
+    var vx: CGFloat = 0
+    var vy: CGFloat
+    var r: CGFloat
+    var ph: CGFloat
+    var sw: CGFloat
+    var spin: CGFloat = 0
+    var spinSpeed: CGFloat = 0
+    var variant: Int = 0
+}
 
-var maxPile: CGFloat { CGFloat(SnowPreferences.shared.maxDrift) }
+struct BurstParticle {
+    var x: CGFloat
+    var y: CGFloat
+    var vx: CGFloat
+    var vy: CGFloat
+    var size: CGFloat
+    var life: CGFloat
+    var maxLife: CGFloat
+    var theme: WeatherTheme
+    var variant: Int
+    var spin: CGFloat
+}
+
+struct SurfaceRipple {
+    var winID: Int
+    var relX: CGFloat
+    var age: CGFloat
+    var maxRadius: CGFloat
+}
+
+struct SettledLeaf {
+    var relX: CGFloat
+    var size: CGFloat
+    var angle: CGFloat
+    var variant: Int
+}
+
+struct Tumbleweed {
+    var winID: Int?
+    var x: CGFloat
+    var y: CGFloat
+    var vx: CGFloat
+    var vy: CGFloat
+    var radius: CGFloat
+    var angle: CGFloat
+    var hopPhase: CGFloat
+}
+
+struct Win {
+    var id: Int
+    var rect: CGRect
+    var pid: Int32 = 0
+    var real: CGRect = .zero
+    var excluded = false
+    var isDock = false
+    var zi = 0
+}
+
+var maxPile: CGFloat {
+    CGFloat(SnowPreferences.shared.maxDrift) * SnowPreferences.shared.theme.pileCapMultiplier
+}
 var piles: [Int: [CGFloat]] = [:]
+var settledLeaves: [Int: [SettledLeaf]] = [:]
 var flakes: [Flake] = []
+var bursts: [BurstParticle] = []
+var ripples: [SurfaceRipple] = []
+var tumbleweeds: [Tumbleweed] = []
 var wins: [Win] = []
 var frame = 0
+var activeMascotRef: Snowman? = nil
+
 let skipOwners: Set<String> = ["Window Server", "Dock", "Control Center", "Notification Center", "Snowtop", "Screenshot", "BetterDisplay", "Spotlight", "MyNotch"]
 let myPID = ProcessInfo.processInfo.processIdentifier
-
 var menuBarH: CGFloat = 33
+
+let autumnPalette: [NSColor] = [
+    NSColor(calibratedRed: 0.86, green: 0.27, blue: 0.17, alpha: 0.96), // Maple crimson
+    NSColor(calibratedRed: 0.95, green: 0.63, blue: 0.08, alpha: 0.96), // Amber gold
+    NSColor(calibratedRed: 0.90, green: 0.43, blue: 0.12, alpha: 0.96), // Burnt orange
+    NSColor(calibratedRed: 0.78, green: 0.50, blue: 0.14, alpha: 0.96), // Warm ochre
+    NSColor(calibratedRed: 0.65, green: 0.23, blue: 0.16, alpha: 0.96)  // Russet wine
+]
+
+let sandPalette: [NSColor] = [
+    NSColor(calibratedRed: 0.93, green: 0.79, blue: 0.52, alpha: 0.88),
+    NSColor(calibratedRed: 0.86, green: 0.68, blue: 0.39, alpha: 0.84),
+    NSColor(calibratedRed: 0.96, green: 0.87, blue: 0.65, alpha: 0.82)
+]
 
 // MARK: - Dock capsule geometry detector (cached 1 Hz)
 private var cachedDockRect: CGRect? = nil
@@ -122,7 +202,6 @@ func refreshWindows() {
         out.append(Win(id: id, rect: r, pid: pid, real: realRect, excluded: isExcl, isDock: false, zi: out.count))
     }
 
-    // Add macOS Dock capsule when enabled and no window is fullscreen / fully expanded
     if SnowPreferences.shared.dockSnow,
        let sc = primaryScreen,
        let dockRect = currentDockCapsule(screen: sc) {
@@ -141,6 +220,7 @@ func refreshWindows() {
     wins = out
     let activeIDs = Set(out.filter { !$0.excluded }.map { $0.id })
     for k in piles.keys where !activeIDs.contains(k) { piles[k] = nil }
+    for k in settledLeaves.keys where !activeIDs.contains(k) { settledLeaves[k] = nil }
     for w in out where !w.excluded {
         let n = Int(w.rect.width)
         guard n > 4 else { continue }
@@ -149,6 +229,14 @@ func refreshWindows() {
                 let ratio = CGFloat(p.count) / CGFloat(n)
                 let gain = (!w.isDock && n < p.count) ? min(ratio, 3.5) : 1
                 piles[w.id] = (0..<n).map { p[min(p.count - 1, Int(CGFloat($0) * ratio))] * gain }
+                if var leaves = settledLeaves[w.id] {
+                    let invRatio = 1.0 / max(0.01, ratio)
+                    leaves = leaves.compactMap { lf in
+                        let nx = lf.relX * invRatio
+                        return (nx > 6 && nx < CGFloat(n - 6)) ? SettledLeaf(relX: nx, size: lf.size, angle: lf.angle, variant: lf.variant) : nil
+                    }
+                    settledLeaves[w.id] = leaves
+                }
             }
         } else {
             piles[w.id] = [CGFloat](repeating: 0, count: n)
@@ -156,10 +244,27 @@ func refreshWindows() {
     }
 }
 
-func drift(_ j: Int, _ id: Int) -> CGFloat {
+func drift(_ j: Int, _ id: Int, theme: WeatherTheme, wind: CGFloat) -> CGFloat {
     let x = CGFloat(j), ph = CGFloat(abs(id) % 97)
-    let n = 0.52 + 0.24 * sin(x / 43 + ph) + 0.15 * sin(x / 17 + ph * 2) + 0.09 * sin(x / 89 + ph * 3)
-    return max(0.28, min(1, n * 1.12))
+    switch theme {
+    case .snow:
+        let n = 0.52 + 0.24 * sin(x / 43 + ph) + 0.15 * sin(x / 17 + ph * 2) + 0.09 * sin(x / 89 + ph * 3)
+        return max(0.28, min(1, n * 1.12))
+    case .rain:
+        // Water puddles settle into flat, glossy pools
+        let n = 0.78 + 0.11 * sin(x / 68 + ph) + 0.06 * sin(x / 29 + ph * 2)
+        return max(0.45, min(1, n))
+    case .autumn:
+        let n = 0.54 + 0.22 * sin(x / 31 + ph) + 0.18 * sin(x / 13 + ph * 1.7)
+        return max(0.30, min(1, n * 1.08))
+    case .desert:
+        // Asymmetric wind-sculpted desert dunes (barchans)
+        let shift = wind * 0.4
+        let wave = sin(x / 52 + ph - shift)
+        let sharpCrest = wave >= 0 ? pow(wave, 0.75) : -pow(-wave, 1.35)
+        let n = 0.56 + 0.28 * sharpCrest + 0.11 * sin(x / 23 + ph * 2.1)
+        return max(0.24, min(1, n * 1.12))
+    }
 }
 
 var blockers: [CGRect] = []
@@ -180,7 +285,7 @@ func updateBlockers(_ list: [[String: Any]]) {
 
 func covered(_ pt: CGPoint, above idx: Int) -> Bool {
     let limit = min(idx, wins.count)
-    let padBase = maxPile + 6
+    let padBase = CGFloat(SnowPreferences.shared.maxDrift) + 6
     for i in 0..<limit {
         let w = wins[i]
         if w.isDock { continue }
@@ -200,16 +305,153 @@ func isFlakeOverExcludedFrontWindow(_ pt: CGPoint) -> Bool {
     return false
 }
 
-func deposit(_ w: Win, _ ix: Int, _ r: CGFloat, _ p: inout [CGFloat]) {
-    let inc = r * (w.isDock ? 0.42 : 0.35)
+func makeParticle(x: CGFloat, y: CGFloat, theme: WeatherTheme) -> Flake {
+    switch theme {
+    case .snow:
+        let r = CGFloat.random(in: 1.2...3.6)
+        return Flake(x: x, y: y, vy: 0.6 + r * 0.35, r: r, ph: .random(in: 0...6.28), sw: .random(in: 0.2...0.7))
+    case .rain:
+        let r = CGFloat.random(in: 1.0...2.2)
+        return Flake(x: x, y: y, vy: 8.2 + r * 2.6, r: r, ph: .random(in: 0...6.28), sw: 0.05)
+    case .autumn:
+        let r = CGFloat.random(in: 3.4...5.5)
+        return Flake(
+            x: x,
+            y: y,
+            vy: 0.78 + r * 0.15,
+            r: r,
+            ph: .random(in: 0...6.28),
+            sw: .random(in: 0.45...1.05),
+            spin: .random(in: 0...6.28),
+            spinSpeed: .random(in: -0.07...0.07),
+            variant: Int.random(in: 0..<autumnPalette.count)
+        )
+    case .desert:
+        let r = CGFloat.random(in: 1.0...2.5)
+        return Flake(
+            x: x,
+            y: y,
+            vy: 1.35 + r * 0.48,
+            r: r,
+            ph: .random(in: 0...6.28),
+            sw: .random(in: 0.25...0.75),
+            variant: Int.random(in: 0..<sandPalette.count)
+        )
+    }
+}
+
+func spawnBurst(at pt: CGPoint, count: Int, theme: WeatherTheme, kickX: CGFloat = 0, upward: CGFloat = 2.0) {
+    guard bursts.count < 170 else { return }
+    for _ in 0..<count {
+        let vx: CGFloat
+        let vy: CGFloat
+        let sz: CGFloat
+        let maxL: CGFloat
+        switch theme {
+        case .snow:
+            vx = kickX * 0.35 + .random(in: -1.6...1.6)
+            vy = -.random(in: 0.8...(upward + 1.4))
+            sz = .random(in: 1.4...2.8)
+            maxL = .random(in: 16...26)
+        case .rain:
+            vx = kickX * 0.3 + .random(in: -1.9...1.9)
+            vy = -.random(in: 1.1...(upward + 1.8))
+            sz = .random(in: 1.1...2.1)
+            maxL = .random(in: 10...18)
+        case .autumn:
+            vx = kickX * 0.4 + .random(in: -2.2...2.2)
+            vy = -.random(in: 1.0...(upward + 1.9))
+            sz = .random(in: 3.0...4.6)
+            maxL = .random(in: 22...36)
+        case .desert:
+            vx = kickX * 0.45 + .random(in: -2.4...2.4)
+            vy = -.random(in: 0.5...(upward + 0.9))
+            sz = .random(in: 1.5...3.2)
+            maxL = .random(in: 16...28)
+        }
+        bursts.append(BurstParticle(
+            x: pt.x,
+            y: pt.y,
+            vx: vx,
+            vy: vy,
+            size: sz,
+            life: 0,
+            maxLife: maxL,
+            theme: theme,
+            variant: Int.random(in: 0..<5),
+            spin: .random(in: 0...6.28)
+        ))
+    }
+}
+
+func deposit(_ w: Win, _ ix: Int, _ f: Flake, theme: WeatherTheme, wind: CGFloat, _ p: inout [CGFloat]) {
+    let baseInc: CGFloat
+    let spread: Int
+    switch theme {
+    case .snow:
+        baseInc = f.r * (w.isDock ? 0.42 : 0.35)
+        spread = 16
+    case .rain:
+        baseInc = f.r * (w.isDock ? 0.24 : 0.20)
+        spread = 22
+    case .autumn:
+        baseInc = f.r * (w.isDock ? 0.22 : 0.18)
+        spread = 18
+    case .desert:
+        baseInc = f.r * (w.isDock ? 0.40 : 0.33)
+        spread = 20
+    }
     let edge: CGFloat = w.isDock ? 7 : max(4, min(24, CGFloat(p.count) / 3))
     let capMax = maxPile
-    for d in -16...16 {
+    let sigma = CGFloat(spread * spread) * 0.28
+    for d in -spread...spread {
         let j = ix + d
         if j >= 1 && j < p.count - 1 {
-            let cap = capMax * drift(j, w.id) * min(1, CGFloat(min(j, p.count - j)) / edge)
-            if p[j] < cap { p[j] = min(cap, p[j] + inc * exp(-CGFloat(d * d) / 72)) }
+            let cap = capMax * drift(j, w.id, theme: theme, wind: wind) * min(1, CGFloat(min(j, p.count - j)) / edge)
+            if p[j] < cap {
+                p[j] = min(cap, p[j] + baseInc * exp(-CGFloat(d * d) / sigma))
+            }
         }
+    }
+
+    if theme == .autumn {
+        var list = settledLeaves[w.id] ?? []
+        let maxLeaves = max(12, min(96, Int(w.rect.width / 10)))
+        let relX = CGFloat(ix)
+        if relX > 10 && relX < CGFloat(p.count - 10) {
+            if list.count >= maxLeaves {
+                list.removeFirst()
+            }
+            list.append(SettledLeaf(
+                relX: relX,
+                size: f.r * 0.92,
+                angle: .random(in: -0.65...0.65),
+                variant: f.variant
+            ))
+            settledLeaves[w.id] = list
+        }
+    } else if theme == .rain {
+        if ripples.count < 42 && Int.random(in: 0..<2) == 0 {
+            ripples.append(SurfaceRipple(
+                winID: w.id,
+                relX: CGFloat(ix),
+                age: 0,
+                maxRadius: .random(in: 6...12)
+            ))
+        }
+        if Int.random(in: 0..<3) == 0 {
+            let surfY = w.rect.minY - min(p[ix], max(0, w.rect.minY - menuBarH))
+            spawnBurst(at: CGPoint(x: f.x, y: surfY), count: 2, theme: .rain, upward: 1.3)
+        }
+    }
+}
+
+func seedInitialParticles(_ bounds: CGRect, theme: WeatherTheme) {
+    let count = 34
+    for _ in 0..<count {
+        let x = CGFloat.random(in: bounds.minX...bounds.maxX)
+        let y = CGFloat.random(in: bounds.minY...(bounds.minY + bounds.height * 0.55))
+        flakes.append(makeParticle(x: x, y: y, theme: theme))
     }
 }
 
@@ -217,36 +459,81 @@ func step(_ bounds: CGRect) {
     let prefs = SnowPreferences.shared
     guard prefs.isEnabled else { return }
     frame += 1
-    let limit = Int(prefs.flakeLimit)
-    let wind = CGFloat(prefs.wind)
-    let spawnChance = limit > 300 ? 1 : 2
+    let theme = prefs.theme
+    let timeSec = CGFloat(frame) / 60.0
+    let wind = effectiveWind(baseWind: CGFloat(prefs.wind), gusty: prefs.gustyWind, timeSeconds: timeSec, theme: theme)
 
-    if flakes.count < limit && Int.random(in: 0..<spawnChance) == 0 {
-        let r = CGFloat.random(in: 1.2...3.6)
-        let padX: CGFloat = abs(wind) * 180
-        flakes.append(Flake(x: CGFloat.random(in: (bounds.minX - padX)...(bounds.maxX + padX)), y: bounds.minY - 5, r: r,
-                            vy: 0.6 + r * 0.35, ph: .random(in: 0...6.28), sw: .random(in: 0.2...0.7)))
+    let rawLimit = Int(prefs.flakeLimit)
+    let limit: Int
+    switch theme {
+    case .snow: limit = rawLimit
+    case .rain: limit = min(560, Int(Double(rawLimit) * 1.15))
+    case .autumn: limit = max(32, Int(Double(rawLimit) * 0.42))
+    case .desert: limit = min(580, Int(Double(rawLimit) * 1.2))
     }
-    let winRate = 0.5 * (CGFloat(limit) / 260.0)
-    for w in wins.prefix(9) where !w.excluded && CGFloat.random(in: 0..<1) < (w.isDock ? winRate * 1.25 : winRate) * min(1, w.rect.width / 1500) {
-        let bandTop: CGFloat = w.isDock ? 140 : 85
+
+    let spawnsPerTick: Int
+    switch theme {
+    case .rain: spawnsPerTick = limit > 260 ? 5 : 3
+    case .desert: spawnsPerTick = limit > 260 ? 4 : 2
+    case .snow: spawnsPerTick = (limit > 300 || Int.random(in: 0..<2) == 0) ? 1 : 0
+    case .autumn: spawnsPerTick = (Int.random(in: 0..<3) == 0) ? 1 : 0
+    }
+
+    let padX: CGFloat = abs(wind) * (theme == .rain || theme == .desert ? 420 : 240) + 40
+    for _ in 0..<spawnsPerTick where flakes.count < limit {
+        let sx = CGFloat.random(in: (bounds.minX - padX)...(bounds.maxX + padX))
+        flakes.append(makeParticle(x: sx, y: bounds.minY - 8, theme: theme))
+    }
+
+    let winRateBase: CGFloat = (theme == .autumn ? 0.20 : 0.50) * (CGFloat(rawLimit) / 260.0)
+    for w in wins.prefix(9) where !w.excluded && CGFloat.random(in: 0..<1) < (w.isDock ? winRateBase * 1.25 : winRateBase) * min(1, w.rect.width / 1500) {
+        guard flakes.count < limit + 30 else { break }
+        let bandTop: CGFloat = (theme == .rain) ? 210 : (w.isDock ? 140 : 90)
         let spawnMinY = max(bounds.minY - 4, w.rect.minY - bandTop)
-        let spawnMaxY = w.rect.minY - 10
+        let spawnMaxY = w.rect.minY - 12
         guard spawnMinY < spawnMaxY else { continue }
-        let pt = CGPoint(x: CGFloat.random(in: (w.rect.minX + 1)...(w.rect.maxX - 1)), y: CGFloat.random(in: spawnMinY...spawnMaxY))
+        let windLead = -wind * 32
+        let pt = CGPoint(
+            x: CGFloat.random(in: (w.rect.minX + 1)...(w.rect.maxX - 1)) + windLead,
+            y: CGFloat.random(in: spawnMinY...spawnMaxY)
+        )
         if !covered(pt, above: w.zi) {
-            let r = CGFloat.random(in: 1.2...3.6)
-            flakes.append(Flake(x: pt.x, y: pt.y, r: r, vy: 0.6 + r * 0.35, ph: .random(in: 0...6.28), sw: .random(in: 0.2...0.7)))
+            flakes.append(makeParticle(x: pt.x, y: pt.y, theme: theme))
         }
     }
+
+    // Umbrella shield active check in Rain mode
+    let umbrellaFoot: CGPoint? = {
+        guard theme == .rain, prefs.showSnowman,
+              let m = activeMascotRef, m.window.isVisible else { return nil }
+        return m.foot
+    }()
+
     var alive: [Flake] = []
     alive.reserveCapacity(flakes.count)
     outer: for var f in flakes {
+        let px = f.x
         let py = f.y
-        f.ph += 0.03
-        f.x += sin(f.ph) * f.sw + wind
-        f.y += f.vy
-        if f.y > bounds.maxY + 5 { continue }
+        f.ph += (theme == .autumn ? 0.045 : 0.03)
+        f.spin += f.spinSpeed
+        let vel = particleStepVelocity(theme: theme, size: f.r, baseVy: f.vy, phase: f.ph, sway: f.sw, wind: wind)
+        f.vx = vel.dx
+        f.x += vel.dx
+        f.y += vel.dy
+
+        if f.y > bounds.maxY + 14 || f.x < bounds.minX - padX - 80 || f.x > bounds.maxX + padX + 80 {
+            continue
+        }
+
+        // Deflect raindrops off the mini umbrella dome!
+        if let uFoot = umbrellaFoot,
+           hitsUmbrellaCanopy(prevPoint: CGPoint(x: px, y: py), currPoint: CGPoint(x: f.x, y: f.y), umbrellaFoot: uFoot, canopyRadius: 22) {
+            spawnBurst(at: CGPoint(x: f.x, y: uFoot.y - 23), count: 2, theme: .rain, kickX: (f.x - uFoot.x) * 0.25, upward: 1.9)
+            activeMascotRef?.triggerBounce()
+            continue outer
+        }
+
         for w in wins {
             guard f.x >= w.real.minX, f.x <= w.real.maxX else { continue }
             if w.excluded {
@@ -261,7 +548,7 @@ func step(_ bounds: CGRect) {
                 let surf = max(menuBarH, span.upperY)
                 if py <= surf && f.y >= surf {
                     if covered(CGPoint(x: f.x, y: top + 1), above: w.zi) { continue }
-                    deposit(w, ix, f.r, &p)
+                    deposit(w, ix, f, theme: theme, wind: wind, &p)
                     piles[w.id] = p
                     continue outer
                 }
@@ -271,16 +558,133 @@ func step(_ bounds: CGRect) {
         alive.append(f)
     }
     flakes = alive
+
+    // Update burst particles
+    if !bursts.isEmpty {
+        var nextBursts: [BurstParticle] = []
+        nextBursts.reserveCapacity(bursts.count)
+        for var b in bursts {
+            b.life += 1
+            if b.life >= b.maxLife { continue }
+            b.x += b.vx
+            b.y += b.vy
+            switch b.theme {
+            case .snow, .rain:
+                b.vy += 0.18
+            case .autumn:
+                b.vy += 0.06
+                b.vx += sin(b.life * 0.25) * 0.08
+                b.spin += 0.12
+            case .desert:
+                b.vy += 0.03
+                b.vx *= 0.96
+            }
+            nextBursts.append(b)
+        }
+        bursts = nextBursts
+    }
+
+    // Update rain ripples
+    if !ripples.isEmpty {
+        ripples = ripples.compactMap { r in
+            var nr = r
+            nr.age += 0.08
+            return nr.age < 1.0 ? nr : nil
+        }
+    }
+
+    // Desert tumbleweeds rolling across window roofs / Dock dunes
+    if theme == .desert {
+        if tumbleweeds.count < 2 && frame % 260 == 40 {
+            let candidates = wins.filter { !$0.excluded && $0.rect.width > 340 && !covered(CGPoint(x: $0.rect.midX, y: $0.rect.minY + 1), above: $0.zi) }
+            if let target = candidates.randomElement() {
+                let goRight = wind >= -0.05
+                let startX = goRight ? (target.rect.minX + 18) : (target.rect.maxX - 18)
+                let speed = (goRight ? 1.0 : -1.0) * max(0.95, min(2.6, 0.85 + abs(wind) * 0.75))
+                let rad = CGFloat.random(in: 7.5...10.5)
+                tumbleweeds.append(Tumbleweed(
+                    winID: target.id,
+                    x: startX,
+                    y: target.rect.minY - rad,
+                    vx: speed,
+                    vy: 0,
+                    radius: rad,
+                    angle: 0,
+                    hopPhase: .random(in: 0...6.28)
+                ))
+            }
+        }
+        var nextWeeds: [Tumbleweed] = []
+        for var tw in tumbleweeds {
+            let dir: CGFloat = wind >= -0.05 ? 1 : -1
+            let targetVx = dir * max(0.9, min(2.8, 0.8 + abs(wind) * 0.8))
+            tw.vx = tw.vx * 0.94 + targetVx * 0.06
+            tw.x += tw.vx
+            tw.angle += tw.vx / max(4, tw.radius)
+            tw.hopPhase += 0.16
+            if let wid = tw.winID, let w = wins.first(where: { $0.id == wid && !$0.excluded }) {
+                if tw.x >= w.rect.minX + 6 && tw.x <= w.rect.maxX - 6 {
+                    let ix = max(0, min((piles[wid]?.count ?? 1) - 1, Int(tw.x - w.rect.minX)))
+                    let pileH = piles[wid]?[ix] ?? 0
+                    let sp = driftVerticalSpan(windowTop: w.rect.minY, menuBarH: menuBarH, ix: ix, width: max(2, piles[wid]?.count ?? 2), pileHeight: pileH, isDock: w.isDock)
+                    let hop = abs(sin(tw.hopPhase)) * 3.8
+                    tw.y = sp.upperY - tw.radius * 0.82 - hop
+                } else {
+                    tw.winID = nil
+                    tw.vy = -1.1
+                }
+            } else {
+                tw.vy += 0.22
+                tw.y += tw.vy
+            }
+            if tw.y < bounds.maxY + 30 && tw.x > bounds.minX - 60 && tw.x < bounds.maxX + 60 {
+                nextWeeds.append(tw)
+            }
+        }
+        tumbleweeds = nextWeeds
+    } else if !tumbleweeds.isEmpty {
+        tumbleweeds.removeAll()
+    }
+
+    // Surface smoothing + gentle rain drainage/drips
     let capMax = maxPile
+    let smoothNeighbors: CGFloat = (theme == .rain) ? 0.16 : 0.05
+    let smoothSelf: CGFloat = 1.0 - smoothNeighbors * 2
     for (k, p) in piles {
         guard p.count > 4 else { continue }
         var q = p
         for j in 1..<(p.count - 1) {
-            let smoothed = p[j] * 0.9 + (p[j - 1] + p[j + 1]) * 0.05
+            var smoothed = p[j] * smoothSelf + (p[j - 1] + p[j + 1]) * smoothNeighbors
+            if theme == .rain {
+                // Puddles slowly drain/evaporate slightly so water feels alive
+                smoothed = max(0, smoothed - 0.0025)
+            }
             q[j] = smoothed > capMax * 1.35 ? smoothed * 0.985 : smoothed
         }
         q[0] = 0; q[p.count - 1] = 0
         piles[k] = q
+
+        // Occasional raindrop dripping off full window corner
+        if theme == .rain, frame % 45 == (abs(k) % 45),
+           let w = wins.first(where: { $0.id == k && !$0.excluded && !$0.isDock }),
+           p.count > 40 {
+            let sideIdx = Bool.random() ? 14 : (p.count - 15)
+            if q[sideIdx] > capMax * 0.55 {
+                let dripX = w.rect.minX + CGFloat(sideIdx < 20 ? 3 : p.count - 4)
+                bursts.append(BurstParticle(
+                    x: dripX,
+                    y: w.rect.minY + 3,
+                    vx: 0,
+                    vy: 1.2,
+                    size: 1.9,
+                    life: 0,
+                    maxLife: 24,
+                    theme: .rain,
+                    variant: 0,
+                    spin: 0
+                ))
+            }
+        }
     }
 }
 
@@ -349,7 +753,7 @@ enum Updater {
     }
 }
 
-// MARK: - Shovel (scrapes snow off both windows and the Dock)
+// MARK: - Seasonal Cleaning Tool (Shovel / Squeegee / Rake / Archaeologist Brush)
 let primaryHeight = { NSScreen.screens.first?.frame.height ?? 0 }
 let shovelTip = CGPoint(x: 60, y: 14)
 
@@ -370,8 +774,22 @@ final class ShovelView: NSView {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.translateBy(x: shovelTip.x, y: shovelTip.y)
         ctx.rotate(by: angle)
-        ctx.scaleBy(x: 0.31, y: 0.31)
+        ctx.scaleBy(x: 0.32, y: 0.32)
         ctx.setShadow(offset: CGSize(width: 1, height: -2), blur: 3, color: NSColor(white: 0, alpha: 0.35).cgColor)
+
+        switch SnowPreferences.shared.theme {
+        case .snow:
+            drawSnowShovel(ctx)
+        case .rain:
+            drawRainSqueegee(ctx)
+        case .autumn:
+            drawAutumnRake(ctx)
+        case .desert:
+            drawDesertBrush(ctx)
+        }
+    }
+
+    private func drawSnowShovel(_ ctx: CGContext) {
         ctx.setStrokeColor(NSColor(calibratedRed: 0.62, green: 0.42, blue: 0.22, alpha: 1).cgColor)
         ctx.setLineWidth(4); ctx.setLineCap(.round)
         ctx.move(to: CGPoint(x: 0, y: 20)); ctx.addLine(to: CGPoint(x: 0, y: 86)); ctx.strokePath()
@@ -391,6 +809,88 @@ final class ShovelView: NSView {
         ctx.setFillColor(NSColor(white: 1, alpha: 0.35).cgColor)
         ctx.fill(CGRect(x: -10, y: 3, width: 4, height: 12))
     }
+
+    private func drawRainSqueegee(_ ctx: CGContext) {
+        // Ergonomic dark-slate handle
+        ctx.setStrokeColor(NSColor(calibratedRed: 0.18, green: 0.24, blue: 0.32, alpha: 1).cgColor)
+        ctx.setLineWidth(5.2); ctx.setLineCap(.round)
+        ctx.move(to: CGPoint(x: 0, y: 14)); ctx.addLine(to: CGPoint(x: 0, y: 84)); ctx.strokePath()
+        // Cyan grip ring
+        ctx.setFillColor(NSColor(calibratedRed: 0.14, green: 0.72, blue: 0.96, alpha: 1).cgColor)
+        ctx.fill(CGRect(x: -3.2, y: 66, width: 6.4, height: 14))
+        // Brushed aluminum T-channel
+        ctx.setFillColor(NSColor(calibratedRed: 0.76, green: 0.82, blue: 0.89, alpha: 1).cgColor)
+        ctx.addPath(CGPath(roundedRect: CGRect(x: -22, y: 7, width: 44, height: 7.5), cornerWidth: 2.5, cornerHeight: 2.5, transform: nil))
+        ctx.fillPath()
+        // Flexible aqua rubber wiper lip at y = 0..7
+        ctx.setShadow(offset: .zero, blur: 0, color: nil)
+        ctx.setFillColor(NSColor(calibratedRed: 0.08, green: 0.74, blue: 0.98, alpha: 1).cgColor)
+        ctx.addPath(CGPath(roundedRect: CGRect(x: -23, y: 0, width: 46, height: 7.5), cornerWidth: 2, cornerHeight: 2, transform: nil))
+        ctx.fillPath()
+        ctx.setFillColor(NSColor(white: 1, alpha: 0.45).cgColor)
+        ctx.fill(CGRect(x: -20, y: 2, width: 40, height: 2))
+    }
+
+    private func drawAutumnRake(_ ctx: CGContext) {
+        // Warm wooden shaft
+        ctx.setStrokeColor(NSColor(calibratedRed: 0.58, green: 0.37, blue: 0.18, alpha: 1).cgColor)
+        ctx.setLineWidth(4.4); ctx.setLineCap(.round)
+        ctx.move(to: CGPoint(x: 0, y: 26)); ctx.addLine(to: CGPoint(x: 0, y: 90)); ctx.strokePath()
+        // Terracotta socket collar
+        ctx.setFillColor(NSColor(calibratedRed: 0.80, green: 0.30, blue: 0.16, alpha: 1).cgColor)
+        ctx.addPath(CGPath(roundedRect: CGRect(x: -4, y: 22, width: 8, height: 9), cornerWidth: 2, cornerHeight: 2, transform: nil))
+        ctx.fillPath()
+        // Fan of 6 golden-amber tines fanning down to y = 0
+        ctx.setShadow(offset: .zero, blur: 0, color: nil)
+        ctx.setStrokeColor(NSColor(calibratedRed: 0.94, green: 0.58, blue: 0.10, alpha: 1).cgColor)
+        ctx.setLineWidth(2.4); ctx.setLineCap(.round)
+        let targets: [CGFloat] = [-18, -11, -4, 4, 11, 18]
+        for tx in targets {
+            ctx.move(to: CGPoint(x: tx * 0.22, y: 23))
+            ctx.addQuadCurve(to: CGPoint(x: tx, y: 0), control: CGPoint(x: tx * 0.95, y: 12))
+            ctx.strokePath()
+        }
+        // Crossbar stabilizing tines
+        ctx.setLineWidth(2.6)
+        ctx.move(to: CGPoint(x: -13, y: 11)); ctx.addLine(to: CGPoint(x: 13, y: 11)); ctx.strokePath()
+    }
+
+    private func drawDesertBrush(_ ctx: CGContext) {
+        // Sculpted walnut archaeologist brush handle
+        let handle = CGMutablePath()
+        handle.move(to: CGPoint(x: -5, y: 28))
+        handle.addQuadCurve(to: CGPoint(x: -3.5, y: 86), control: CGPoint(x: -7, y: 60))
+        handle.addQuadCurve(to: CGPoint(x: 3.5, y: 86), control: CGPoint(x: 0, y: 92))
+        handle.addQuadCurve(to: CGPoint(x: 5, y: 28), control: CGPoint(x: 7, y: 60))
+        handle.closeSubpath()
+        ctx.setFillColor(NSColor(calibratedRed: 0.45, green: 0.27, blue: 0.14, alpha: 1).cgColor)
+        ctx.addPath(handle); ctx.fillPath()
+
+        // Polished brass ferrule
+        ctx.setShadow(offset: .zero, blur: 0, color: nil)
+        ctx.setFillColor(NSColor(calibratedRed: 0.85, green: 0.68, blue: 0.26, alpha: 1).cgColor)
+        ctx.addPath(CGPath(roundedRect: CGRect(x: -8.5, y: 19, width: 17, height: 10), cornerWidth: 2, cornerHeight: 2, transform: nil))
+        ctx.fillPath()
+
+        // Flared soft natural camel-hair bristles down to y = 0
+        let bristles = CGMutablePath()
+        bristles.move(to: CGPoint(x: -8.5, y: 19))
+        bristles.addLine(to: CGPoint(x: 8.5, y: 19))
+        bristles.addLine(to: CGPoint(x: 14.5, y: 1))
+        bristles.addQuadCurve(to: CGPoint(x: -14.5, y: 1), control: CGPoint(x: 0, y: -2))
+        bristles.closeSubpath()
+        ctx.setFillColor(NSColor(calibratedRed: 0.94, green: 0.84, blue: 0.62, alpha: 1).cgColor)
+        ctx.addPath(bristles); ctx.fillPath()
+
+        ctx.setStrokeColor(NSColor(calibratedRed: 0.72, green: 0.56, blue: 0.32, alpha: 0.65).cgColor)
+        ctx.setLineWidth(1.2)
+        for bx in stride(from: -10, through: 10, by: 4) {
+            ctx.move(to: CGPoint(x: CGFloat(bx) * 0.6, y: 18))
+            ctx.addLine(to: CGPoint(x: CGFloat(bx), y: 1.5))
+            ctx.strokePath()
+        }
+    }
+
     override func mouseDown(with e: NSEvent) {
         guard let w = window else { return }
         let m = NSEvent.mouseLocation
@@ -428,18 +928,22 @@ final class Shovel {
         reset()
         window.orderFrontRegardless()
     }
+
     func reset() {
         let f = NSScreen.screens.first?.frame ?? .zero
         place(tip: CGPoint(x: f.maxX - 90, y: f.height - 140))
         view.angle = 0.0; view.needsDisplay = true
         attachedID = nil; free = false
     }
+
     var tip: CGPoint {
         CGPoint(x: window.frame.minX + shovelTip.x, y: primaryHeight() - (window.frame.minY + shovelTip.y))
     }
+
     func place(tip t: CGPoint) {
         window.setFrameOrigin(NSPoint(x: t.x - shovelTip.x, y: primaryHeight() - t.y - shovelTip.y))
     }
+
     func release() {
         dragging = false
         lastTip = nil
@@ -461,6 +965,7 @@ final class Shovel {
             }
         }
     }
+
     func update() {
         let prefs = SnowPreferences.shared
         guard prefs.showShovel && prefs.isEnabled else {
@@ -483,11 +988,11 @@ final class Shovel {
                 return
             }
             if !window.isVisible { window.orderFrontRegardless() }
-            if var p = piles[w.id] {
+            if var p = piles[w.id], prefs.theme != .rain {
                 let c = Int(attachDX)
                 let lo = max(1, c - 14), hi = min(p.count - 1, c + 15)
                 if lo < hi {
-                    for j in lo..<hi { p[j] = max(p[j], 3 * exp(-CGFloat((j - c) * (j - c)) / 30)) }
+                    for j in lo..<hi { p[j] = max(p[j], 2.6 * exp(-CGFloat((j - c) * (j - c)) / 30)) }
                     piles[w.id] = p
                 }
             }
@@ -497,111 +1002,293 @@ final class Shovel {
         }
         guard dragging else { return }
         let t = tip
-        let x0 = min(t.x, lastTip?.x ?? t.x) - 8, x1 = max(t.x, lastTip?.x ?? t.x) + 8
+        let prevX = lastTip?.x ?? t.x
+        let deltaX = t.x - prevX
+        let x0 = min(t.x, prevX) - 10, x1 = max(t.x, prevX) + 10
         lastTip = t
         for w in wins where !w.excluded {
             guard var p = piles[w.id] else { continue }
             let top = w.rect.minY
             if t.y < top - maxPile - 60 || t.y > top + 44 { continue }
             let keep = max(0, top - t.y)
+            var removedTotal: CGFloat = 0
             var changed = false
             for j in 0..<p.count {
                 let gx = w.rect.minX + CGFloat(j)
-                if gx >= x0 && gx <= x1 && p[j] > keep + 0.01 { p[j] = keep; changed = true }
+                if gx >= x0 && gx <= x1 && p[j] > keep + 0.01 {
+                    removedTotal += (p[j] - keep)
+                    p[j] = keep
+                    changed = true
+                }
             }
-            if changed { piles[w.id] = p }
+            if prefs.theme == .autumn, var leaves = settledLeaves[w.id] {
+                let before = leaves.count
+                leaves.removeAll { lf in
+                    let gx = w.rect.minX + lf.relX
+                    return gx >= x0 && gx <= x1 && keep < 1.5
+                }
+                if leaves.count != before {
+                    settledLeaves[w.id] = leaves
+                    removedTotal += CGFloat(before - leaves.count) * 2
+                }
+            }
+            if changed {
+                piles[w.id] = p
+                if removedTotal > 1.8 {
+                    let burstN = min(4, max(1, Int(removedTotal / 6)))
+                    spawnBurst(at: CGPoint(x: t.x, y: top - 2), count: burstN, theme: prefs.theme, kickX: deltaX, upward: 2.2)
+                }
+            }
         }
     }
 }
 
-// MARK: - Miniature Snowman (stands in the drift on windows or the Dock, draggable & removable)
+// MARK: - Seasonal Mascot (Snowman / Rain Umbrella / Autumn Hedgehog / Desert Blooming Cactus)
 let snowmanBase = CGPoint(x: 45, y: 12)
 
 final class SnowmanView: NSView {
     var onGrab: (() -> Void)?
     var onRelease: (() -> Void)?
     var dragOffset = CGPoint.zero
+    var bounceOffset: CGFloat = 0
+    var animTick: CGFloat = 0
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
         let dx = local.x - snowmanBase.x
         let dy = local.y - (snowmanBase.y + 16)
-        return (dx * dx + dy * dy <= 24 * 24) ? self : nil
+        return (dx * dx + dy * dy <= 25 * 25) ? self : nil
     }
 
     override func draw(_ dirty: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.translateBy(x: snowmanBase.x, y: snowmanBase.y)
-        ctx.scaleBy(x: 0.84, y: 0.84)
+        ctx.scaleBy(x: 0.85, y: 0.85)
 
-        // Twig arms behind middle snowball
+        switch SnowPreferences.shared.theme {
+        case .snow:
+            drawWinterSnowman(ctx)
+        case .rain:
+            drawRainUmbrella(ctx)
+        case .autumn:
+            drawAutumnHedgehog(ctx)
+        case .desert:
+            drawDesertCactus(ctx)
+        }
+    }
+
+    private func drawWinterSnowman(_ ctx: CGContext) {
         ctx.setStrokeColor(NSColor(calibratedRed: 0.44, green: 0.28, blue: 0.15, alpha: 1).cgColor)
-        ctx.setLineWidth(1.7)
-        ctx.setLineCap(.round)
+        ctx.setLineWidth(1.7); ctx.setLineCap(.round)
         ctx.move(to: CGPoint(x: -5, y: 18)); ctx.addLine(to: CGPoint(x: -14, y: 23)); ctx.strokePath()
         ctx.move(to: CGPoint(x: -11, y: 21.5)); ctx.addLine(to: CGPoint(x: -14, y: 25.5)); ctx.strokePath()
         ctx.move(to: CGPoint(x: 5, y: 18)); ctx.addLine(to: CGPoint(x: 14, y: 22.5)); ctx.strokePath()
         ctx.move(to: CGPoint(x: 11, y: 21)); ctx.addLine(to: CGPoint(x: 13.5, y: 25)); ctx.strokePath()
 
-        // Three snowballs (bottom, middle, head) with soft winter shadow
         ctx.saveGState()
         ctx.setShadow(offset: CGSize(width: 0, height: -1.5), blur: 3, color: NSColor(white: 0, alpha: 0.30).cgColor)
-        let snowFill = NSColor(calibratedRed: 0.98, green: 0.99, blue: 1.0, alpha: 1).cgColor
-        let snowStroke = NSColor(calibratedRed: 0.74, green: 0.83, blue: 0.94, alpha: 0.9).cgColor
-        ctx.setFillColor(snowFill)
-        ctx.setStrokeColor(snowStroke)
+        ctx.setFillColor(NSColor(calibratedRed: 0.98, green: 0.99, blue: 1.0, alpha: 1).cgColor)
+        ctx.setStrokeColor(NSColor(calibratedRed: 0.74, green: 0.83, blue: 0.94, alpha: 0.9).cgColor)
         ctx.setLineWidth(0.9)
-
         let balls: [CGRect] = [
             CGRect(x: -9.5, y: -1, width: 19, height: 16.5),
             CGRect(x: -7.2, y: 12, width: 14.4, height: 13),
             CGRect(x: -5.5, y: 22.5, width: 11, height: 10.2)
         ]
-        for b in balls {
-            ctx.fillEllipse(in: b)
-            ctx.strokeEllipse(in: b)
-        }
+        for b in balls { ctx.fillEllipse(in: b); ctx.strokeEllipse(in: b) }
         ctx.restoreGState()
 
-        // Coal buttons on tummy
         ctx.setFillColor(NSColor(calibratedWhite: 0.16, alpha: 1).cgColor)
         ctx.fillEllipse(in: CGRect(x: -1.1, y: 15.5, width: 2.2, height: 2.2))
         ctx.fillEllipse(in: CGRect(x: -1.1, y: 19.2, width: 2.2, height: 2.2))
 
-        // Cozy berry-red scarf + tail
         ctx.setFillColor(NSColor(calibratedRed: 0.82, green: 0.23, blue: 0.24, alpha: 1).cgColor)
-        let scarf = CGPath(roundedRect: CGRect(x: -6.0, y: 21.6, width: 12.0, height: 3.2), cornerWidth: 1.5, cornerHeight: 1.5, transform: nil)
-        ctx.addPath(scarf); ctx.fillPath()
+        ctx.addPath(CGPath(roundedRect: CGRect(x: -6.0, y: 21.6, width: 12.0, height: 3.2), cornerWidth: 1.5, cornerHeight: 1.5, transform: nil))
+        ctx.fillPath()
         let tail = CGMutablePath()
-        tail.move(to: CGPoint(x: 2.0, y: 22.4))
-        tail.addLine(to: CGPoint(x: 5.4, y: 15.8))
-        tail.addLine(to: CGPoint(x: 2.6, y: 15.3))
-        tail.addLine(to: CGPoint(x: 0.5, y: 22.0))
-        tail.closeSubpath()
+        tail.move(to: CGPoint(x: 2.0, y: 22.4)); tail.addLine(to: CGPoint(x: 5.4, y: 15.8))
+        tail.addLine(to: CGPoint(x: 2.6, y: 15.3)); tail.addLine(to: CGPoint(x: 0.5, y: 22.0)); tail.closeSubpath()
         ctx.addPath(tail); ctx.fillPath()
 
-        // Coal eyes
         ctx.setFillColor(NSColor(calibratedWhite: 0.12, alpha: 1).cgColor)
         ctx.fillEllipse(in: CGRect(x: -2.8, y: 27.6, width: 1.8, height: 1.8))
         ctx.fillEllipse(in: CGRect(x: 1.3, y: 27.6, width: 1.8, height: 1.8))
 
-        // Carrot nose
         ctx.setFillColor(NSColor(calibratedRed: 0.96, green: 0.50, blue: 0.14, alpha: 1).cgColor)
         let nose = CGMutablePath()
-        nose.move(to: CGPoint(x: 0, y: 27.3))
-        nose.addLine(to: CGPoint(x: 6.2, y: 26.2))
-        nose.addLine(to: CGPoint(x: 0, y: 25.3))
-        nose.closeSubpath()
+        nose.move(to: CGPoint(x: 0, y: 27.3)); nose.addLine(to: CGPoint(x: 6.2, y: 26.2)); nose.addLine(to: CGPoint(x: 0, y: 25.3)); nose.closeSubpath()
         ctx.addPath(nose); ctx.fillPath()
 
-        // Tiny spruce-blue top hat with cobalt ribbon
         ctx.setFillColor(NSColor(calibratedRed: 0.11, green: 0.17, blue: 0.26, alpha: 1).cgColor)
-        ctx.addPath(CGPath(roundedRect: CGRect(x: -6.6, y: 31.6, width: 13.2, height: 2.2), cornerWidth: 1.1, cornerHeight: 1.1, transform: nil))
-        ctx.fillPath()
-        ctx.addPath(CGPath(roundedRect: CGRect(x: -4.4, y: 33.2, width: 8.8, height: 6.4), cornerWidth: 1.4, cornerHeight: 1.4, transform: nil))
-        ctx.fillPath()
+        ctx.addPath(CGPath(roundedRect: CGRect(x: -6.6, y: 31.6, width: 13.2, height: 2.2), cornerWidth: 1.1, cornerHeight: 1.1, transform: nil)); ctx.fillPath()
+        ctx.addPath(CGPath(roundedRect: CGRect(x: -4.4, y: 33.2, width: 8.8, height: 6.4), cornerWidth: 1.4, cornerHeight: 1.4, transform: nil)); ctx.fillPath()
         ctx.setFillColor(NSColor(calibratedRed: 0.28, green: 0.58, blue: 0.92, alpha: 1).cgColor)
         ctx.fill(CGRect(x: -4.4, y: 33.6, width: 8.8, height: 1.6))
+    }
+
+    private func drawRainUmbrella(_ ctx: CGContext) {
+        let squash = bounceOffset
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: -1.5), blur: 3, color: NSColor(white: 0, alpha: 0.32).cgColor)
+
+        // Steel umbrella pole & curved maple J-handle
+        ctx.setStrokeColor(NSColor(calibratedRed: 0.72, green: 0.79, blue: 0.88, alpha: 1).cgColor)
+        ctx.setLineWidth(2.0); ctx.setLineCap(.round)
+        ctx.move(to: CGPoint(x: 0, y: 4)); ctx.addLine(to: CGPoint(x: 0, y: 34 - squash)); ctx.strokePath()
+
+        ctx.setStrokeColor(NSColor(calibratedRed: 0.62, green: 0.39, blue: 0.19, alpha: 1).cgColor)
+        ctx.setLineWidth(2.6)
+        let hook = CGMutablePath()
+        hook.move(to: CGPoint(x: 0, y: 6))
+        hook.addLine(to: CGPoint(x: 0, y: 1.5))
+        hook.addArc(center: CGPoint(x: 3.5, y: 1.5), radius: 3.5, startAngle: .pi, endAngle: 0, clockwise: false)
+        ctx.addPath(hook); ctx.strokePath()
+
+        // Scalloped sky-blue & coral-berry dome canopy (deflects raindrops!)
+        let baseY: CGFloat = 20.0 - squash * 1.2
+        let topY: CGFloat = 33.5 - squash * 1.6
+        let dome = CGMutablePath()
+        dome.move(to: CGPoint(x: -23, y: baseY))
+        dome.addQuadCurve(to: CGPoint(x: 0, y: topY), control: CGPoint(x: -17, y: topY))
+        dome.addQuadCurve(to: CGPoint(x: 23, y: baseY), control: CGPoint(x: 17, y: topY))
+        dome.addQuadCurve(to: CGPoint(x: 8, y: baseY), control: CGPoint(x: 15.5, y: baseY + 3.8))
+        dome.addQuadCurve(to: CGPoint(x: -8, y: baseY), control: CGPoint(x: 0, y: baseY + 3.8))
+        dome.addQuadCurve(to: CGPoint(x: -23, y: baseY), control: CGPoint(x: -15.5, y: baseY + 3.8))
+        dome.closeSubpath()
+
+        ctx.setFillColor(NSColor(calibratedRed: 0.16, green: 0.63, blue: 0.95, alpha: 1).cgColor)
+        ctx.addPath(dome); ctx.fillPath()
+        ctx.restoreGState()
+
+        // Center coral-warm panel stripe for crisp contrast
+        let centerPanel = CGMutablePath()
+        centerPanel.move(to: CGPoint(x: -8, y: baseY))
+        centerPanel.addQuadCurve(to: CGPoint(x: 0, y: topY), control: CGPoint(x: -6, y: topY - 2))
+        centerPanel.addQuadCurve(to: CGPoint(x: 8, y: baseY), control: CGPoint(x: 6, y: topY - 2))
+        centerPanel.addQuadCurve(to: CGPoint(x: -8, y: baseY), control: CGPoint(x: 0, y: baseY + 3.5))
+        centerPanel.closeSubpath()
+        ctx.setFillColor(NSColor(calibratedRed: 0.96, green: 0.76, blue: 0.22, alpha: 0.95).cgColor)
+        ctx.addPath(centerPanel); ctx.fillPath()
+
+        // Top finial tip
+        ctx.setFillColor(NSColor(calibratedRed: 0.85, green: 0.90, blue: 0.96, alpha: 1).cgColor)
+        ctx.fillEllipse(in: CGRect(x: -1.6, y: topY - 0.5, width: 3.2, height: 4.2))
+    }
+
+    private func drawAutumnHedgehog(_ ctx: CGContext) {
+        let breath = sin(animTick * 0.08) * 0.6
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: -1.5), blur: 2.8, color: NSColor(white: 0, alpha: 0.32).cgColor)
+
+        // Tiny paws
+        ctx.setFillColor(NSColor(calibratedRed: 0.42, green: 0.27, blue: 0.18, alpha: 1).cgColor)
+        ctx.fillEllipse(in: CGRect(x: -9.5, y: -1.2, width: 5.2, height: 3.2))
+        ctx.fillEllipse(in: CGRect(x: 3.5, y: -1.2, width: 5.2, height: 3.2))
+
+        // Spiky cocoa-brown quill coat
+        let quills = CGMutablePath()
+        let cx: CGFloat = -2.0, cy: CGFloat = 8.5 + breath * 0.4
+        quills.move(to: CGPoint(x: -15, y: 2))
+        let spikeAngles: [CGFloat] = [2.75, 2.45, 2.15, 1.85, 1.55, 1.25, 0.95, 0.68]
+        for (i, a) in spikeAngles.enumerated() {
+            let rOut: CGFloat = (i % 2 == 0) ? 14.8 : 13.6
+            let rIn: CGFloat = 10.6
+            quills.addLine(to: CGPoint(x: cx + cos(a) * rOut, y: cy + sin(a) * rOut * 0.88))
+            let aMid = a - 0.14
+            quills.addLine(to: CGPoint(x: cx + cos(aMid) * rIn, y: cy + sin(aMid) * rIn * 0.84))
+        }
+        quills.addLine(to: CGPoint(x: 8, y: 2))
+        quills.closeSubpath()
+        ctx.setFillColor(NSColor(calibratedRed: 0.36, green: 0.22, blue: 0.14, alpha: 1).cgColor)
+        ctx.addPath(quills); ctx.fillPath()
+
+        // Warm cream belly & pointed snout facing right
+        let snout = CGMutablePath()
+        snout.move(to: CGPoint(x: -7, y: 0.5))
+        snout.addQuadCurve(to: CGPoint(x: 4, y: 12.5 + breath * 0.3), control: CGPoint(x: -2, y: 13))
+        snout.addQuadCurve(to: CGPoint(x: 15.5, y: 6.2 + breath * 0.5), control: CGPoint(x: 11, y: 10.5))
+        snout.addQuadCurve(to: CGPoint(x: -7, y: 0.5), control: CGPoint(x: 5, y: -0.5))
+        snout.closeSubpath()
+        ctx.setFillColor(NSColor(calibratedRed: 0.95, green: 0.86, blue: 0.72, alpha: 1).cgColor)
+        ctx.addPath(snout); ctx.fillPath()
+        ctx.restoreGState()
+
+        // Round ear, shiny eye, and twitching button nose
+        ctx.setFillColor(NSColor(calibratedRed: 0.78, green: 0.63, blue: 0.48, alpha: 1).cgColor)
+        ctx.fillEllipse(in: CGRect(x: 2.2, y: 9.8, width: 4.0, height: 4.2))
+        ctx.setFillColor(NSColor(calibratedWhite: 0.10, alpha: 1).cgColor)
+        ctx.fillEllipse(in: CGRect(x: 7.4, y: 7.4, width: 2.3, height: 2.3))
+        ctx.setFillColor(NSColor.white.cgColor)
+        ctx.fillEllipse(in: CGRect(x: 8.1, y: 8.3, width: 0.9, height: 0.9))
+        ctx.setFillColor(NSColor(calibratedWhite: 0.12, alpha: 1).cgColor)
+        ctx.fillEllipse(in: CGRect(x: 14.2, y: 5.3 + breath * 0.5, width: 2.8, height: 2.6))
+
+        // Bright autumn leaf stuck on hedgehog's spines!
+        ctx.saveGState()
+        ctx.translateBy(x: -4.5, y: 19.5 + breath * 0.5)
+        ctx.rotate(by: 0.35)
+        let leaf = CGMutablePath()
+        leaf.move(to: CGPoint(x: -6.5, y: 0))
+        leaf.addQuadCurve(to: CGPoint(x: 6.5, y: 0), control: CGPoint(x: 0, y: 5.5))
+        leaf.addQuadCurve(to: CGPoint(x: -6.5, y: 0), control: CGPoint(x: 0, y: -5.5))
+        ctx.setFillColor(NSColor(calibratedRed: 0.92, green: 0.36, blue: 0.14, alpha: 1).cgColor)
+        ctx.addPath(leaf); ctx.fillPath()
+        ctx.setStrokeColor(NSColor(calibratedRed: 0.99, green: 0.78, blue: 0.25, alpha: 0.9).cgColor)
+        ctx.setLineWidth(0.9)
+        ctx.move(to: CGPoint(x: -7.5, y: 0)); ctx.addLine(to: CGPoint(x: 5.5, y: 0)); ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    private func drawDesertCactus(_ ctx: CGContext) {
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: -1.5), blur: 2.8, color: NSColor(white: 0, alpha: 0.30).cgColor)
+
+        // Terracotta desert pot base
+        let pot = CGMutablePath()
+        pot.move(to: CGPoint(x: -7.5, y: -0.5))
+        pot.addLine(to: CGPoint(x: 7.5, y: -0.5))
+        pot.addLine(to: CGPoint(x: 9.5, y: 7.5))
+        pot.addLine(to: CGPoint(x: -9.5, y: 7.5))
+        pot.closeSubpath()
+        ctx.setFillColor(NSColor(calibratedRed: 0.78, green: 0.39, blue: 0.22, alpha: 1).cgColor)
+        ctx.addPath(pot); ctx.fillPath()
+        ctx.setFillColor(NSColor(calibratedRed: 0.86, green: 0.46, blue: 0.27, alpha: 1).cgColor)
+        ctx.addPath(CGPath(roundedRect: CGRect(x: -10.5, y: 6.8, width: 21, height: 3.2), cornerWidth: 1.4, cornerHeight: 1.4, transform: nil))
+        ctx.fillPath()
+
+        // Saguaro green trunk + two classic curved desert arms
+        let cactusGreen = NSColor(calibratedRed: 0.15, green: 0.56, blue: 0.28, alpha: 1).cgColor
+        ctx.setFillColor(cactusGreen)
+        ctx.addPath(CGPath(roundedRect: CGRect(x: -5.2, y: 9, width: 10.4, height: 25.5), cornerWidth: 5.2, cornerHeight: 5.2, transform: nil))
+        ctx.fillPath()
+
+        ctx.setStrokeColor(cactusGreen)
+        ctx.setLineWidth(5.4); ctx.setLineCap(.round); ctx.setLineJoin(.round)
+        // Left arm
+        ctx.move(to: CGPoint(x: -4, y: 18))
+        ctx.addQuadCurve(to: CGPoint(x: -12.5, y: 22), control: CGPoint(x: -12.5, y: 18))
+        ctx.addLine(to: CGPoint(x: -12.5, y: 28))
+        ctx.strokePath()
+        // Right arm
+        ctx.move(to: CGPoint(x: 4, y: 21))
+        ctx.addQuadCurve(to: CGPoint(x: 12.2, y: 25), control: CGPoint(x: 12.2, y: 21))
+        ctx.addLine(to: CGPoint(x: 12.2, y: 31))
+        ctx.strokePath()
+        ctx.restoreGState()
+
+        // Subtle sunlit cactus ribs
+        ctx.setStrokeColor(NSColor(calibratedRed: 0.42, green: 0.80, blue: 0.48, alpha: 0.55).cgColor)
+        ctx.setLineWidth(1.0)
+        ctx.move(to: CGPoint(x: -1.8, y: 11)); ctx.addLine(to: CGPoint(x: -1.8, y: 32)); ctx.strokePath()
+        ctx.move(to: CGPoint(x: 1.8, y: 11)); ctx.addLine(to: CGPoint(x: 1.8, y: 32)); ctx.strokePath()
+
+        // Desert magenta-coral flower blooming on crown
+        ctx.setFillColor(NSColor(calibratedRed: 0.96, green: 0.27, blue: 0.44, alpha: 1).cgColor)
+        ctx.fillEllipse(in: CGRect(x: -4.2, y: 33.5, width: 4.4, height: 4.4))
+        ctx.fillEllipse(in: CGRect(x: -0.2, y: 33.5, width: 4.4, height: 4.4))
+        ctx.fillEllipse(in: CGRect(x: -2.2, y: 35.2, width: 4.4, height: 4.4))
+        ctx.setFillColor(NSColor(calibratedRed: 0.99, green: 0.82, blue: 0.22, alpha: 1).cgColor)
+        ctx.fillEllipse(in: CGRect(x: -1.4, y: 34.6, width: 2.8, height: 2.8))
     }
 
     override func mouseDown(with e: NSEvent) {
@@ -638,6 +1325,11 @@ final class Snowman {
         view.onRelease = { [weak self] in self?.release() }
         reset()
         window.orderFrontRegardless()
+    }
+
+    func triggerBounce() {
+        view.bounceOffset = min(2.4, view.bounceOffset + 0.9)
+        view.needsDisplay = true
     }
 
     func reset() {
@@ -679,6 +1371,14 @@ final class Snowman {
             if window.isVisible { window.orderOut(nil) }
             return
         }
+        view.animTick += 1
+        if view.bounceOffset > 0.02 {
+            view.bounceOffset *= 0.82
+            view.needsDisplay = true
+        } else if prefs.theme == .autumn && Int(view.animTick) % 6 == 0 {
+            view.needsDisplay = true
+        }
+
         if attachedID == nil && !dragging && !free,
            let w = wins.first(where: { !$0.excluded && $0.rect.width > 240 && !covered(CGPoint(x: $0.rect.minX + $0.rect.width * 0.28, y: $0.rect.minY + 1), above: $0.zi) }) {
             attachedID = w.id
@@ -696,14 +1396,16 @@ final class Snowman {
             var footY = w.rect.minY + attachDY
             if var p = piles[w.id] {
                 let c = Int(attachDX)
-                let lo = max(1, c - 14), hi = min(p.count - 1, c + 15)
-                if lo < hi {
-                    for j in lo..<hi { p[j] = max(p[j], 3.4 * exp(-CGFloat((j - c) * (j - c)) / 34)) }
-                    piles[w.id] = p
+                if prefs.theme != .rain {
+                    let lo = max(1, c - 14), hi = min(p.count - 1, c + 15)
+                    if lo < hi {
+                        for j in lo..<hi { p[j] = max(p[j], 3.0 * exp(-CGFloat((j - c) * (j - c)) / 34)) }
+                        piles[w.id] = p
+                    }
                 }
                 if c >= 0 && c < p.count {
                     let sp = driftVerticalSpan(windowTop: w.rect.minY, menuBarH: menuBarH, ix: c, width: p.count, pileHeight: p[c], isDock: w.isDock)
-                    footY = sp.upperY + 2.5
+                    footY = (prefs.theme == .rain) ? (w.rect.minY + 1.0) : (sp.upperY + 2.5)
                 }
             }
             place(foot: CGPoint(x: w.rect.minX + attachDX, y: footY))
@@ -716,20 +1418,43 @@ final class Snowman {
 class SnowView: NSView {
     var origin = CGPoint.zero
     override var isFlipped: Bool { true }
+
     override func draw(_ dirty: NSRect) {
-        guard SnowPreferences.shared.isEnabled,
+        let prefs = SnowPreferences.shared
+        guard prefs.isEnabled,
               let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let theme = prefs.theme
+
         ctx.clip(to: CGRect(x: 0, y: menuBarH, width: bounds.width, height: max(0, bounds.height - menuBarH)))
         if !blockers.isEmpty {
             let cp = CGMutablePath(); cp.addRect(bounds)
             for b in blockers { cp.addRect(b.offsetBy(dx: -origin.x, dy: -origin.y)) }
             ctx.addPath(cp); ctx.clip(using: .evenOdd)
         }
+
+        // 1. Surface Accumulations (Snowdrifts / Glossy Puddles / Leaf Beds / Sand Dunes)
+        let bodyColor: NSColor
+        let crestColor: NSColor?
+        switch theme {
+        case .snow:
+            bodyColor = NSColor(calibratedRed: 0.97, green: 0.985, blue: 1.0, alpha: 0.97)
+            crestColor = nil
+        case .rain:
+            bodyColor = NSColor(calibratedRed: 0.36, green: 0.76, blue: 0.98, alpha: 0.58)
+            crestColor = NSColor(calibratedRed: 0.80, green: 0.95, blue: 1.0, alpha: 0.80)
+        case .autumn:
+            bodyColor = NSColor(calibratedRed: 0.76, green: 0.38, blue: 0.13, alpha: 0.88)
+            crestColor = NSColor(calibratedRed: 0.95, green: 0.62, blue: 0.14, alpha: 0.72)
+        case .desert:
+            bodyColor = NSColor(calibratedRed: 0.86, green: 0.68, blue: 0.38, alpha: 0.95)
+            crestColor = NSColor(calibratedRed: 0.98, green: 0.89, blue: 0.64, alpha: 0.85)
+        }
+
         for w in wins where !w.excluded {
-            guard let p = piles[w.id], (p.max() ?? 0) > 0.25 else { continue }
+            guard let p = piles[w.id], (p.max() ?? 0) > 0.20 else { continue }
             ctx.saveGState()
             ctx.setShadow(offset: CGSize(width: 0, height: 1), blur: 2.5, color: NSColor(white: 0, alpha: 0.22).cgColor)
-            ctx.setFillColor(NSColor(calibratedRed: 0.97, green: 0.985, blue: 1, alpha: 0.97).cgColor)
+            ctx.setFillColor(bodyColor.cgColor)
             let x0 = w.rect.minX - origin.x
             let n = p.count, step = w.isDock ? 2 : 3
             var run: [Int] = []
@@ -760,6 +1485,22 @@ class SnowView: NSView {
                     path.addLine(to: dn[0])
                     path.closeSubpath()
                     ctx.addPath(path); ctx.fillPath()
+
+                    if let crest = crestColor, up.count > 2 {
+                        ctx.saveGState()
+                        ctx.setShadow(offset: .zero, blur: 0, color: nil)
+                        let topLine = CGMutablePath()
+                        topLine.move(to: up[0])
+                        for k in 1..<up.count {
+                            let mid = CGPoint(x: (up[k-1].x + up[k].x) / 2, y: (up[k-1].y + up[k].y) / 2)
+                            topLine.addQuadCurve(to: mid, control: up[k-1])
+                        }
+                        topLine.addLine(to: up[up.count - 1])
+                        ctx.setStrokeColor(crest.cgColor)
+                        ctx.setLineWidth(theme == .rain ? 1.2 : 1.5)
+                        ctx.addPath(topLine); ctx.strokePath()
+                        ctx.restoreGState()
+                    }
                 }
                 run = []
             }
@@ -767,22 +1508,199 @@ class SnowView: NSView {
             while j < n {
                 let gx = w.rect.minX + CGFloat(j)
                 let sp = driftVerticalSpan(windowTop: w.rect.minY, menuBarH: menuBarH, ix: j, width: n, pileHeight: p[j], isDock: w.isDock)
-                if p[j] > 0.15 && !covered(CGPoint(x: gx, y: sp.upperY + 0.5), above: w.zi) && !covered(CGPoint(x: gx, y: sp.lowerY - 0.5), above: w.zi) {
+                if p[j] > 0.14 && !covered(CGPoint(x: gx, y: sp.upperY + 0.5), above: w.zi) && !covered(CGPoint(x: gx, y: sp.lowerY - 0.5), above: w.zi) {
                     run.append(j)
                 } else { flush() }
                 j += step
             }
             flush()
+
+            // Individual colorful settled autumn leaves pinned along the leaf pile
+            if theme == .autumn, let leaves = settledLeaves[w.id], !leaves.isEmpty {
+                ctx.setShadow(offset: CGSize(width: 0, height: 0.6), blur: 1.2, color: NSColor(white: 0, alpha: 0.25).cgColor)
+                for lf in leaves {
+                    let ix = Int(lf.relX)
+                    guard ix >= 0, ix < n else { continue }
+                    let gx = w.rect.minX + lf.relX
+                    let sp = driftVerticalSpan(windowTop: w.rect.minY, menuBarH: menuBarH, ix: ix, width: n, pileHeight: p[ix], isDock: w.isDock)
+                    guard !covered(CGPoint(x: gx, y: sp.upperY), above: w.zi) else { continue }
+                    drawLeafShape(
+                        ctx,
+                        x: gx - origin.x,
+                        y: sp.upperY - origin.y + 0.8,
+                        size: lf.size,
+                        angle: lf.angle,
+                        flipScale: 0.85,
+                        color: autumnPalette[lf.variant % autumnPalette.count]
+                    )
+                }
+            }
+
+            // Rain puddle expanding surface ripples
+            if theme == .rain, !ripples.isEmpty {
+                ctx.setShadow(offset: .zero, blur: 0, color: nil)
+                for rp in ripples where rp.winID == w.id {
+                    let ix = Int(rp.relX)
+                    guard ix >= 0, ix < n else { continue }
+                    let gx = w.rect.minX + rp.relX
+                    let sp = driftVerticalSpan(windowTop: w.rect.minY, menuBarH: menuBarH, ix: ix, width: n, pileHeight: p[ix], isDock: w.isDock)
+                    guard !covered(CGPoint(x: gx, y: sp.upperY), above: w.zi) else { continue }
+                    let rad = rp.maxRadius * rp.age
+                    let alpha = (1.0 - rp.age) * 0.75
+                    ctx.setStrokeColor(NSColor(calibratedRed: 0.85, green: 0.96, blue: 1.0, alpha: alpha).cgColor)
+                    ctx.setLineWidth(1.1)
+                    ctx.strokeEllipse(in: CGRect(x: gx - origin.x - rad, y: sp.upperY - origin.y - 1.3, width: rad * 2, height: 2.6))
+                }
+            }
             ctx.restoreGState()
         }
-        ctx.setFillColor(NSColor.white.withAlphaComponent(0.9).cgColor)
-        ctx.setShadow(offset: .zero, blur: 2, color: NSColor(white: 0, alpha: 0.3).cgColor)
-        for f in flakes {
-            let pt = CGPoint(x: f.x, y: f.y)
-            if isFlakeOverExcludedFrontWindow(pt) { continue }
-            let r = f.r
-            ctx.fillEllipse(in: CGRect(x: f.x - origin.x - r, y: f.y - origin.y - r, width: r * 2, height: r * 2))
+
+        // 2. Desert Rolling Tumbleweeds
+        if theme == .desert, !tumbleweeds.isEmpty {
+            for tw in tumbleweeds {
+                if isFlakeOverExcludedFrontWindow(CGPoint(x: tw.x, y: tw.y)) { continue }
+                drawTumbleweed(ctx, x: tw.x - origin.x, y: tw.y - origin.y, radius: tw.radius, angle: tw.angle)
+            }
         }
+
+        // 3. Falling / Blowing Weather Particles
+        switch theme {
+        case .snow:
+            ctx.setFillColor(NSColor.white.withAlphaComponent(0.9).cgColor)
+            ctx.setShadow(offset: .zero, blur: 2, color: NSColor(white: 0, alpha: 0.3).cgColor)
+            for f in flakes {
+                if isFlakeOverExcludedFrontWindow(CGPoint(x: f.x, y: f.y)) { continue }
+                let r = f.r
+                ctx.fillEllipse(in: CGRect(x: f.x - origin.x - r, y: f.y - origin.y - r, width: r * 2, height: r * 2))
+            }
+
+        case .rain:
+            ctx.saveGState()
+            ctx.setShadow(offset: .zero, blur: 0, color: nil)
+            ctx.setLineCap(.round)
+            for f in flakes {
+                if isFlakeOverExcludedFrontWindow(CGPoint(x: f.x, y: f.y)) { continue }
+                let lx = f.x - origin.x
+                let ly = f.y - origin.y
+                let tailX = lx - f.vx * 1.85
+                let tailY = ly - f.vy * 1.85
+                ctx.setStrokeColor(NSColor(calibratedRed: 0.62, green: 0.86, blue: 1.0, alpha: 0.42 + f.r * 0.14).cgColor)
+                ctx.setLineWidth(max(1.0, f.r * 0.78))
+                ctx.move(to: CGPoint(x: tailX, y: tailY))
+                ctx.addLine(to: CGPoint(x: lx, y: ly))
+                ctx.strokePath()
+            }
+            ctx.restoreGState()
+
+        case .autumn:
+            ctx.saveGState()
+            ctx.setShadow(offset: CGSize(width: 0, height: 1), blur: 1.8, color: NSColor(white: 0, alpha: 0.25).cgColor)
+            for f in flakes {
+                if isFlakeOverExcludedFrontWindow(CGPoint(x: f.x, y: f.y)) { continue }
+                let flip = max(0.30, abs(cos(f.ph * 0.9)))
+                drawLeafShape(
+                    ctx,
+                    x: f.x - origin.x,
+                    y: f.y - origin.y,
+                    size: f.r,
+                    angle: f.spin,
+                    flipScale: flip,
+                    color: autumnPalette[f.variant % autumnPalette.count]
+                )
+            }
+            ctx.restoreGState()
+
+        case .desert:
+            ctx.saveGState()
+            ctx.setShadow(offset: .zero, blur: 1.0, color: NSColor(calibratedRed: 0.35, green: 0.22, blue: 0.06, alpha: 0.22).cgColor)
+            ctx.setLineCap(.round)
+            for f in flakes {
+                if isFlakeOverExcludedFrontWindow(CGPoint(x: f.x, y: f.y)) { continue }
+                let col = sandPalette[f.variant % sandPalette.count]
+                let lx = f.x - origin.x
+                let ly = f.y - origin.y
+                if abs(f.vx) > 2.2 {
+                    ctx.setStrokeColor(col.cgColor)
+                    ctx.setLineWidth(f.r * 1.05)
+                    ctx.move(to: CGPoint(x: lx - f.vx * 1.1, y: ly - f.vy * 0.8))
+                    ctx.addLine(to: CGPoint(x: lx, y: ly))
+                    ctx.strokePath()
+                } else {
+                    ctx.setFillColor(col.cgColor)
+                    ctx.fillEllipse(in: CGRect(x: lx - f.r, y: ly - f.r, width: f.r * 2, height: f.r * 1.7))
+                }
+            }
+            ctx.restoreGState()
+        }
+
+        // 4. Interactive Scrape & Splash Burst Particles
+        if !bursts.isEmpty {
+            ctx.saveGState()
+            ctx.setShadow(offset: .zero, blur: 0, color: nil)
+            for b in bursts {
+                if isFlakeOverExcludedFrontWindow(CGPoint(x: b.x, y: b.y)) { continue }
+                let fade = max(0, 1.0 - b.life / b.maxLife)
+                let lx = b.x - origin.x
+                let ly = b.y - origin.y
+                switch b.theme {
+                case .snow:
+                    ctx.setFillColor(NSColor(white: 1.0, alpha: 0.9 * fade).cgColor)
+                    ctx.fillEllipse(in: CGRect(x: lx - b.size, y: ly - b.size, width: b.size * 2, height: b.size * 2))
+                case .rain:
+                    ctx.setFillColor(NSColor(calibratedRed: 0.65, green: 0.90, blue: 1.0, alpha: 0.85 * fade).cgColor)
+                    ctx.fillEllipse(in: CGRect(x: lx - b.size, y: ly - b.size, width: b.size * 1.8, height: b.size * 2.2))
+                case .autumn:
+                    let col = autumnPalette[b.variant % autumnPalette.count].withAlphaComponent(0.95 * fade)
+                    drawLeafShape(ctx, x: lx, y: ly, size: b.size, angle: b.spin, flipScale: 0.8, color: col)
+                case .desert:
+                    ctx.setFillColor(NSColor(calibratedRed: 0.94, green: 0.82, blue: 0.54, alpha: 0.78 * fade).cgColor)
+                    let r = b.size * (1.0 + (1.0 - fade) * 0.6)
+                    ctx.fillEllipse(in: CGRect(x: lx - r, y: ly - r, width: r * 2, height: r * 2))
+                }
+            }
+            ctx.restoreGState()
+        }
+    }
+
+    private func drawLeafShape(_ ctx: CGContext, x: CGFloat, y: CGFloat, size: CGFloat, angle: CGFloat, flipScale: CGFloat, color: NSColor) {
+        ctx.saveGState()
+        ctx.translateBy(x: x, y: y)
+        ctx.rotate(by: angle)
+        ctx.scaleBy(x: 1.0, y: flipScale)
+
+        let p = CGMutablePath()
+        p.move(to: CGPoint(x: -size * 1.15, y: 0))
+        p.addQuadCurve(to: CGPoint(x: size * 1.15, y: 0), control: CGPoint(x: -size * 0.1, y: -size * 0.92))
+        p.addQuadCurve(to: CGPoint(x: -size * 1.15, y: 0), control: CGPoint(x: -size * 0.1, y: size * 0.92))
+        p.closeSubpath()
+        ctx.setFillColor(color.cgColor)
+        ctx.addPath(p); ctx.fillPath()
+
+        ctx.setStrokeColor(NSColor(calibratedRed: 1.0, green: 0.88, blue: 0.55, alpha: 0.45).cgColor)
+        ctx.setLineWidth(0.75)
+        ctx.move(to: CGPoint(x: -size * 1.35, y: 0))
+        ctx.addLine(to: CGPoint(x: size * 0.85, y: 0))
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    private func drawTumbleweed(_ ctx: CGContext, x: CGFloat, y: CGFloat, radius: CGFloat, angle: CGFloat) {
+        ctx.saveGState()
+        ctx.translateBy(x: x, y: y)
+        ctx.rotate(by: angle)
+        ctx.setStrokeColor(NSColor(calibratedRed: 0.66, green: 0.47, blue: 0.24, alpha: 0.92).cgColor)
+        ctx.setLineWidth(1.15)
+        for i in 0..<5 {
+            ctx.saveGState()
+            ctx.rotate(by: CGFloat(i) * 0.62)
+            ctx.strokeEllipse(in: CGRect(x: -radius, y: -radius * 0.68, width: radius * 2, height: radius * 1.36))
+            ctx.restoreGState()
+        }
+        ctx.setStrokeColor(NSColor(calibratedRed: 0.82, green: 0.64, blue: 0.36, alpha: 0.75).cgColor)
+        ctx.setLineWidth(0.9)
+        ctx.move(to: CGPoint(x: -radius * 0.8, y: 0)); ctx.addLine(to: CGPoint(x: radius * 0.8, y: 0)); ctx.strokePath()
+        ctx.move(to: CGPoint(x: 0, y: -radius * 0.8)); ctx.addLine(to: CGPoint(x: 0, y: radius * 0.8)); ctx.strokePath()
+        ctx.restoreGState()
     }
 }
 
@@ -793,13 +1711,23 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var snowman: Snowman!
     var popover: NSPopover!
     let popoverVM = PopoverViewModel()
+    var themeCancellable: AnyCancellable?
+    var lastAppliedTheme: WeatherTheme = SnowPreferences.shared.theme
 
     func applicationDidFinishLaunching(_ n: Notification) {
         setupOverlays()
         shovel = Shovel()
         snowman = Snowman()
+        activeMascotRef = snowman
         setupStatusItemAndPopover()
         refreshWindows()
+
+        themeCancellable = SnowPreferences.shared.$theme
+            .receive(on: RunLoop.main)
+            .sink { [weak self] newTheme in
+                self?.handleThemeChange(newTheme)
+            }
+
         Updater.check(silent: true)
         Timer.scheduledTimer(withTimeInterval: 86400, repeats: true) { _ in Updater.check(silent: true) }
         let t = Timer(timeInterval: 1.0 / 120, repeats: true) { _ in self.tick() }
@@ -807,6 +1735,41 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
             cachedDockRect = nil
             self.setupOverlays()
+        }
+    }
+
+    func handleThemeChange(_ newTheme: WeatherTheme) {
+        updateStatusBarIcon(for: newTheme)
+        shovel?.view.needsDisplay = true
+        snowman?.view.needsDisplay = true
+        guard newTheme != lastAppliedTheme else { return }
+        lastAppliedTheme = newTheme
+        clear()
+        flakes.removeAll()
+        bursts.removeAll()
+        ripples.removeAll()
+        tumbleweeds.removeAll()
+        if let first = overlays.first {
+            let all = overlays.map { CGRect(origin: $0.1.origin, size: $0.1.bounds.size) }
+            let unionBounds = all.reduce(first.1.bounds.offsetBy(dx: first.1.origin.x, dy: first.1.origin.y)) { $0.union($1) }
+            seedInitialParticles(unionBounds, theme: newTheme)
+        }
+        overlays.forEach { $0.1.needsDisplay = true }
+    }
+
+    func updateStatusBarIcon(for theme: WeatherTheme) {
+        guard let btn = item?.button else { return }
+        let img = NSImage(systemSymbolName: theme.symbolName, accessibilityDescription: "Snowtop")
+            ?? NSImage(systemSymbolName: theme.fallbackSymbolName, accessibilityDescription: "Snowtop")
+        if let img = img {
+            let cfg = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+            let sym = img.withSymbolConfiguration(cfg) ?? img
+            sym.isTemplate = true
+            btn.image = sym
+            btn.title = ""
+        } else {
+            btn.image = nil
+            btn.title = "❄"
         }
     }
 
@@ -818,21 +1781,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         popoverVM.onShowPopover = { [weak self] in self?.showPopover() }
 
         popover = NSPopover()
-        popover.contentSize = NSSize(width: 348, height: 504)
+        popover.contentSize = NSSize(width: 356, height: 598)
         popover.behavior = .transient
         popover.animates = true
         popover.contentViewController = NSHostingController(rootView: SnowtopPopoverView(vm: popoverVM))
 
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let btn = item.button {
-            if let img = NSImage(systemSymbolName: "snowflake", accessibilityDescription: "Snowtop") {
-                let cfg = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-                let sym = img.withSymbolConfiguration(cfg) ?? img
-                sym.isTemplate = true
-                btn.image = sym
-            } else {
-                btn.title = "❄"
-            }
+            updateStatusBarIcon(for: SnowPreferences.shared.theme)
             btn.target = self
             btn.action = #selector(statusBarClicked(_:))
             btn.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -842,24 +1798,34 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func statusBarClicked(_ sender: NSStatusBarButton) {
         if let event = NSApp.currentEvent, event.type == .rightMouseUp {
             let prefs = SnowPreferences.shared
+            let th = prefs.theme
             let menu = NSMenu()
-            let pauseTitle = prefs.isEnabled ? "Пауза снегопада" : "Включить снегопад"
+            let pauseTitle = prefs.isEnabled ? th.pauseActionTitle : th.resumeActionTitle
             menu.addItem(withTitle: pauseTitle, action: #selector(toggleSnow), keyEquivalent: "").target = self
 
-            let shovelItem = menu.addItem(withTitle: "Показывать лопатку", action: #selector(toggleShovel), keyEquivalent: "")
+            menu.addItem(.separator())
+            for candidate in WeatherTheme.allCases {
+                let m = menu.addItem(withTitle: "Тема: \(candidate.title)", action: #selector(selectThemeFromMenu(_:)), keyEquivalent: "")
+                m.target = self
+                m.representedObject = candidate.rawValue
+                m.state = (candidate == th) ? .on : .off
+            }
+            menu.addItem(.separator())
+
+            let shovelItem = menu.addItem(withTitle: th.toolToggleTitle, action: #selector(toggleShovel), keyEquivalent: "")
             shovelItem.target = self
             shovelItem.state = prefs.showShovel ? .on : .off
 
-            let snowmanItem = menu.addItem(withTitle: "Показывать снеговичка", action: #selector(toggleSnowman), keyEquivalent: "")
+            let snowmanItem = menu.addItem(withTitle: th.mascotToggleTitle, action: #selector(toggleSnowman), keyEquivalent: "")
             snowmanItem.target = self
             snowmanItem.state = prefs.showSnowman ? .on : .off
 
-            let dockItem = menu.addItem(withTitle: "Снег на панели Dock", action: #selector(toggleDockSnow), keyEquivalent: "")
+            let dockItem = menu.addItem(withTitle: th.dockToggleTitle, action: #selector(toggleDockSnow), keyEquivalent: "")
             dockItem.target = self
             dockItem.state = prefs.dockSnow ? .on : .off
 
             menu.addItem(.separator())
-            menu.addItem(withTitle: "Стереть сугробы", action: #selector(clear), keyEquivalent: "").target = self
+            menu.addItem(withTitle: th.clearButtonTitle, action: #selector(clear), keyEquivalent: "").target = self
             menu.addItem(withTitle: "Вернуть фигурки на место", action: #selector(resetFigures), keyEquivalent: "").target = self
             menu.addItem(.separator())
             menu.addItem(withTitle: "Выйти из Snowtop", action: #selector(quit), keyEquivalent: "q").target = self
@@ -872,6 +1838,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             popover.performClose(sender)
         } else {
             showPopover()
+        }
+    }
+
+    @objc func selectThemeFromMenu(_ sender: NSMenuItem) {
+        if let raw = sender.representedObject as? String,
+           let parsed = WeatherTheme(rawValue: raw) {
+            SnowPreferences.shared.theme = parsed
         }
     }
 
@@ -943,6 +1916,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
     @objc func clear() {
         for k in piles.keys { piles[k] = [CGFloat](repeating: 0, count: piles[k]!.count) }
+        settledLeaves.removeAll()
+        ripples.removeAll()
         overlays.forEach { $0.1.needsDisplay = true }
     }
     @objc func quit() { NSApp.terminate(nil) }

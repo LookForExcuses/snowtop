@@ -3,7 +3,7 @@
   "redirects": [
     {
       "source": "/download",
-      "destination": "/downloads/Snowtop-1.1.0.zip",
+      "destination": "/downloads/Snowtop-1.2.0.zip",
       "permanent": false
     }
   ],

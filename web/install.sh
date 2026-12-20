@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs the latest Snowtop build from Snowtop CDN (with GitHub Releases fallback) into /Applications and launches it.
 set -e
-CDN_URL="https://snowtop-chi.vercel.app/downloads/Snowtop-1.1.0.zip"
+CDN_URL="https://snowtop-chi.vercel.app/downloads/Snowtop-1.2.0.zip"
 REPO="LookForExcuses/snowtop"
 [ "$(uname)" = "Darwin" ] || { echo "Snowtop is macOS only" >&2; exit 1; }
 DEST="/Applications"; [ -w "$DEST" ] || { DEST="$HOME/Applications"; mkdir -p "$DEST"; }
@@ -18,4 +18,4 @@ rm -rf "$DEST/Snowtop.app"
 ditto -x -k "$TMP/s.zip" "$DEST"
 xattr -dr com.apple.quarantine "$DEST/Snowtop.app" 2>/dev/null || true
 open "$DEST/Snowtop.app"
-echo "Snowtop 1.1.0 installed to $DEST/Snowtop.app. Click the snowflake icon in your menu bar to customize."
+echo "Snowtop 1.2.0 installed to $DEST/Snowtop.app. Click the weather icon in your menu bar to customize."

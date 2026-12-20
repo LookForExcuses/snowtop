@@ -37,24 +37,21 @@ struct TestRunner {
         expect(!reloaded.isExcluded(bundleID: "company.thebrowser.dia", ownerName: "Dia"), "Dia removed")
         expect(reloaded.isExcluded(bundleID: "com.spotify.client", ownerName: "Spotify"), "Spotify still excluded")
 
-        // 2. Drift geometry: menu-docked window (Telegram at y=33, traffic lights at y=38.5) vs free window (y=140)
+        // 2. Drift geometry: menu-docked window vs free window
         let menuBarH: CGFloat = 33
-        // Menu-docked window at full pile height (10pt)
         let dockedSpan = driftVerticalSpan(windowTop: 33, menuBarH: menuBarH, ix: 200, width: 1200, pileHeight: 10)
         expect(abs(dockedSpan.upperY - 33) < 0.01, "menu-docked drift never enters menu bar (< 33)")
         expect(dockedSpan.lowerY <= 38.0, "menu-docked overhang (\(dockedSpan.lowerY)) stays strictly above traffic lights & title text (38.5pt)")
         expect(dockedSpan.lowerY >= 36.5, "menu-docked overhang is still clearly visible (~4pt)")
 
-        // Free-floating window at y=140 with full pile height (10pt)
         let freeSpan = driftVerticalSpan(windowTop: 140, menuBarH: menuBarH, ix: 200, width: 1200, pileHeight: 10)
         expect(abs(freeSpan.upperY - 130) < 0.01, "free window grows full 10pt drift upward")
         expect(abs(freeSpan.lowerY - 141.8) < 0.01, "free window base hugs top edge by ~1.8pt without covering titlebar")
 
-        // Rounded corner follow at ix=2
         let cornerSpan = driftVerticalSpan(windowTop: 140, menuBarH: menuBarH, ix: 2, width: 1200, pileHeight: 2)
         expect(cornerSpan.upperY > 138, "corner curves downward smoothly with rounded window corner")
 
-        // 3. Z-order occlusion: excluded Dia in front vs excluded Dia in background
+        // 3. Z-order occlusion
         let fullRect = CGRect(x: 0, y: 33, width: 1512, height: 864)
         let diaFrontBoxes = [
             WindowOcclusionBox(real: fullRect, excluded: true),
@@ -77,7 +74,7 @@ struct TestRunner {
             appVersion: "11.5",
             windowFrame: CGRect(x: 0, y: 33, width: 1512, height: 864),
             menuBarHeight: 33,
-            snowtopVersion: "0.5.0",
+            snowtopVersion: "1.2.0",
             macOSVersion: "15.4"
         )
         let md = diag.formatMarkdown(comment: "Проверка", hasScreenshotInClipboard: true)
@@ -86,40 +83,60 @@ struct TestRunner {
         let url = diag.makeGitHubIssueURL(repo: "LookForExcuses/snowtop", comment: "Баг", hasScreenshotInClipboard: false)
         expect(url != nil && url!.absoluteString.contains("labels=app-compat"), "GitHub issue URL valid")
 
-        // 5. SnowPreferences clamping & persistence
+        // 5. SnowPreferences clamping, persistence, themes & direction presets
         let prefs = SnowPreferences(defaults: defaults)
-        expect(prefs.isEnabled && prefs.showShovel, "defaults enabled")
+        expect(prefs.isEnabled && prefs.showShovel && prefs.theme == .snow, "defaults enabled on snow theme")
         prefs.flakeLimit = 9999
         expect(prefs.flakeLimit == 480, "flakeLimit clamped to max 480")
         prefs.maxDrift = 2
         expect(prefs.maxDrift == 5, "maxDrift clamped to min 5")
-        prefs.wind = -5
-        expect(prefs.wind == -1.2, "wind clamped to -1.2")
+        prefs.wind = -9
+        expect(prefs.wind == -SnowPreferences.maxWindMagnitude, "wind clamped to -2.4")
+
+        prefs.theme = .desert
+        prefs.applyDirectionPreset(.gusts)
+        expect(prefs.gustyWind && prefs.activeDirectionPreset == .gusts, "gusts preset enabled")
+        prefs.applyDirectionPreset(.left)
+        expect(!prefs.gustyWind && prefs.wind < -1.0 && prefs.activeDirectionPreset == .left, "left direction preset applied")
+        prefs.applyDirectionPreset(.right)
+        expect(!prefs.gustyWind && prefs.wind > 1.0 && prefs.activeDirectionPreset == .right, "right direction preset applied")
+
         let prefsReloaded = SnowPreferences(defaults: defaults)
-        expect(prefsReloaded.flakeLimit == 480 && prefsReloaded.maxDrift == 5 && prefsReloaded.wind == -1.2, "SnowPreferences persisted")
+        expect(prefsReloaded.theme == .desert && prefsReloaded.flakeLimit == 480 && prefsReloaded.maxDrift == 5 && prefsReloaded.wind > 1.0, "SnowPreferences theme & direction persisted")
         prefsReloaded.showShovel = false
         prefsReloaded.showSnowman = false
         prefsReloaded.dockSnow = false
         let prefsToggles = SnowPreferences(defaults: defaults)
         expect(!prefsToggles.showShovel && !prefsToggles.showSnowman && !prefsToggles.dockSnow, "Shovel, Snowman and Dock toggles persisted")
         prefsToggles.resetWeather()
-        expect(prefsToggles.flakeLimit == 260 && prefsToggles.maxDrift == 10 && prefsToggles.wind == 0 && prefsToggles.showShovel && prefsToggles.showSnowman && prefsToggles.dockSnow, "SnowPreferences reset works")
+        expect(prefsToggles.flakeLimit == 260 && prefsToggles.maxDrift == 10 && prefsToggles.wind == 0 && !prefsToggles.gustyWind && prefsToggles.showShovel && prefsToggles.showSnowman && prefsToggles.dockSnow, "SnowPreferences reset works")
 
-        // 6. Dock snow visibility & rounded end wrapping
+        // 6. Multi-season particle trajectories & umbrella canopy deflection
+        let rainLeft = particleStepVelocity(theme: .rain, size: 1.6, baseVy: 10, phase: 0, sway: 0, wind: -1.5)
+        let rainRight = particleStepVelocity(theme: .rain, size: 1.6, baseVy: 10, phase: 0, sway: 0, wind: 1.5)
+        expect(rainLeft.dx < -4.0 && rainRight.dx > 4.0 && rainLeft.dy == 10, "Rain streaks tilt strongly left/right with direction")
+
+        let desertCalmWind = effectiveWind(baseWind: 0, gusty: false, timeSeconds: 1.0, theme: .desert)
+        expect(desertCalmWind > 0.3, "Desert carries natural horizontal sand breeze even at 0 slider")
+
+        let gustA = effectiveWind(baseWind: 0, gusty: true, timeSeconds: 1.5, theme: .autumn)
+        let gustB = effectiveWind(baseWind: 0, gusty: true, timeSeconds: 8.5, theme: .autumn)
+        expect(gustA > 0.5 && gustB < -0.5, "Gusty wind swings between positive and negative gusts over time")
+
+        let umbrellaFoot = CGPoint(x: 300, y: 140)
+        expect(hitsUmbrellaCanopy(prevPoint: CGPoint(x: 302, y: 105), currPoint: CGPoint(x: 302, y: 118), umbrellaFoot: umbrellaFoot), "Raindrop crossing umbrella dome center is deflected")
+        expect(!hitsUmbrellaCanopy(prevPoint: CGPoint(x: 360, y: 105), currPoint: CGPoint(x: 360, y: 125), umbrellaFoot: umbrellaFoot), "Raindrop outside umbrella canopy passes freely")
+        expect(WeatherTheme.rain.pileCapMultiplier < WeatherTheme.snow.pileCapMultiplier, "Rain puddles stay sleeker than snowdrifts")
+
+        // 7. Dock snow visibility & rounded end wrapping
         let screenSize = CGSize(width: 1920, height: 1080)
         let dockCapsule = CGRect(x: 373, y: 997, width: 1173, height: 78)
-        // All apps hidden -> Dock snow active
         expect(shouldShowDockSnow(screenSize: screenSize, menuBarH: 30, bottomInset: 85, dockRect: dockCapsule, appWindowRects: []), "Dock snow active when all apps hidden")
-        // Small floating window above Dock -> Dock snow active
         expect(shouldShowDockSnow(screenSize: screenSize, menuBarH: 30, bottomInset: 85, dockRect: dockCapsule, appWindowRects: [CGRect(x: 400, y: 150, width: 600, height: 420)]), "Dock snow active with small non-overlapping window")
-        // Maximized / fully expanded app window -> Dock snow cleared
         expect(!shouldShowDockSnow(screenSize: screenSize, menuBarH: 30, bottomInset: 85, dockRect: dockCapsule, appWindowRects: [CGRect(x: 0, y: 30, width: 1920, height: 965)]), "Dock snow cleared when any app is fully expanded")
-        // Native fullscreen (bottomInset = 0) -> Dock snow cleared
         expect(!shouldShowDockSnow(screenSize: screenSize, menuBarH: 30, bottomInset: 0, dockRect: dockCapsule, appWindowRects: []), "Dock snow cleared when Dock is hidden in fullscreen")
-        // Window overlapping Dock -> Dock snow cleared
         expect(!shouldShowDockSnow(screenSize: screenSize, menuBarH: 30, bottomInset: 85, dockRect: dockCapsule, appWindowRects: [CGRect(x: 500, y: 600, width: 700, height: 420)]), "Dock snow cleared when window overlaps Dock")
 
-        // Rounded Dock end wrap check (ix=4 inside 20pt Dock corner radius)
         let dockEndSpan = driftVerticalSpan(windowTop: 997, menuBarH: 30, ix: 4, width: 1173, pileHeight: 10, isDock: true)
         let dockMidSpan = driftVerticalSpan(windowTop: 997, menuBarH: 30, ix: 500, width: 1173, pileHeight: 10, isDock: true)
         expect(dockEndSpan.upperY > dockMidSpan.upperY + 5, "Dock snow curves downward along rounded capsule ends")

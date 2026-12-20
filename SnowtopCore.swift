@@ -1,6 +1,179 @@
 import Cocoa
 import Combine
 
+public enum WeatherTheme: String, CaseIterable, Codable, Identifiable {
+    case snow = "snow"
+    case rain = "rain"
+    case autumn = "autumn"
+    case desert = "desert"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .snow: return "Зима"
+        case .rain: return "Дождь"
+        case .autumn: return "Осень"
+        case .desert: return "Пустыня"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .snow: return "snowflake"
+        case .rain: return "cloud.rain.fill"
+        case .autumn: return "leaf.fill"
+        case .desert: return "sun.dust.fill"
+        }
+    }
+
+    public var fallbackSymbolName: String {
+        switch self {
+        case .snow: return "snowflake"
+        case .rain: return "cloud.rain"
+        case .autumn: return "leaf"
+        case .desert: return "wind"
+        }
+    }
+
+    public var activeStatusText: String {
+        switch self {
+        case .snow: return "Снег идёт поверх окон"
+        case .rain: return "Дождь стучит по крышам окон"
+        case .autumn: return "Листопад кружит над окнами"
+        case .desert: return "Песчаный ветер метёт барханы"
+        }
+    }
+
+    public var pausedStatusText: String {
+        switch self {
+        case .snow: return "Снегопад на паузе"
+        case .rain: return "Дождь на паузе"
+        case .autumn: return "Листопад на паузе"
+        case .desert: return "Песчаная буря на паузе"
+        }
+    }
+
+    public var pauseActionTitle: String {
+        switch self {
+        case .snow: return "Пауза снегопада"
+        case .rain: return "Пауза дождя"
+        case .autumn: return "Пауза листопада"
+        case .desert: return "Пауза бури"
+        }
+    }
+
+    public var resumeActionTitle: String {
+        switch self {
+        case .snow: return "Включить снегопад"
+        case .rain: return "Включить дождь"
+        case .autumn: return "Включить листопад"
+        case .desert: return "Включить бурю"
+        }
+    }
+
+    public var intensityTitle: String {
+        switch self {
+        case .snow: return "Интенсивность снега"
+        case .rain: return "Сила ливня"
+        case .autumn: return "Густота листопада"
+        case .desert: return "Плотность песка"
+        }
+    }
+
+    public var pileTitle: String {
+        switch self {
+        case .snow: return "Высота сугробов"
+        case .rain: return "Глубина луж"
+        case .autumn: return "Слой листвы"
+        case .desert: return "Высота барханов"
+        }
+    }
+
+    public var dockToggleTitle: String {
+        switch self {
+        case .snow: return "Снег на панели Dock (когда окна скрыты)"
+        case .rain: return "Лужи на панели Dock (когда окна скрыты)"
+        case .autumn: return "Листва на панели Dock (когда окна скрыты)"
+        case .desert: return "Барханы на панели Dock (когда окна скрыты)"
+        }
+    }
+
+    public var toolToggleTitle: String {
+        switch self {
+        case .snow: return "Маленькая лопатка для чистки снега"
+        case .rain: return "Резиновый сгон для луж"
+        case .autumn: return "Садовые мини-грабли для листвы"
+        case .desert: return "Кисть археолога для песка"
+        }
+    }
+
+    public var mascotToggleTitle: String {
+        switch self {
+        case .snow: return "Маленький снеговичок в сугробе"
+        case .rain: return "Мини-зонтик (защищает от капель)"
+        case .autumn: return "Ёжик с осенним листиком"
+        case .desert: return "Цветущий кактус сагуаро"
+        }
+    }
+
+    public var clearButtonTitle: String {
+        switch self {
+        case .snow: return "Стереть сугробы"
+        case .rain: return "Слить лужи"
+        case .autumn: return "Смести листву"
+        case .desert: return "Развеять барханы"
+        }
+    }
+
+    public var clearButtonSymbol: String {
+        switch self {
+        case .snow: return "wind.snow"
+        case .rain: return "drop.degreesign.slash"
+        case .autumn: return "wind"
+        case .desert: return "aqi.medium"
+        }
+    }
+
+    /// Relative maximum surface pile multiplier compared to `maxDrift`.
+    /// Rain forms sleek shallow reflective puddles; snow, leaves, and sand build taller drifts/dunes.
+    public var pileCapMultiplier: CGFloat {
+        switch self {
+        case .snow: return 1.0
+        case .rain: return 0.44
+        case .autumn: return 0.82
+        case .desert: return 0.92
+        }
+    }
+}
+
+public enum WeatherDirectionPreset: String, CaseIterable, Identifiable {
+    case left = "left"
+    case down = "down"
+    case right = "right"
+    case gusts = "gusts"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .left: return "Влево"
+        case .down: return "Прямо"
+        case .right: return "Вправо"
+        case .gusts: return "Порывы"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .left: return "arrow.down.left"
+        case .down: return "arrow.down"
+        case .right: return "arrow.down.right"
+        case .gusts: return "wind"
+        }
+    }
+}
+
 public struct AppEntry: Codable, Equatable, Hashable, Identifiable {
     public var bundleID: String
     public var name: String
@@ -14,8 +187,12 @@ public struct AppEntry: Codable, Equatable, Hashable, Identifiable {
 
 public final class SnowPreferences: ObservableObject {
     public static let shared = SnowPreferences()
+    public static let maxWindMagnitude: Double = 2.4
     private let defaults: UserDefaults
 
+    @Published public var theme: WeatherTheme {
+        didSet { defaults.set(theme.rawValue, forKey: "snow.theme") }
+    }
     @Published public var isEnabled: Bool {
         didSet { defaults.set(isEnabled, forKey: "snow.isEnabled") }
     }
@@ -35,10 +212,14 @@ public final class SnowPreferences: ObservableObject {
     }
     @Published public var wind: Double {
         didSet {
-            let clamped = min(1.2, max(-1.2, wind))
+            let lim = Self.maxWindMagnitude
+            let clamped = min(lim, max(-lim, wind))
             if clamped != wind { wind = clamped; return }
             defaults.set(clamped, forKey: "snow.wind")
         }
+    }
+    @Published public var gustyWind: Bool {
+        didSet { defaults.set(gustyWind, forKey: "snow.gustyWind") }
     }
     @Published public var showShovel: Bool {
         didSet { defaults.set(showShovel, forKey: "snow.showShovel") }
@@ -52,16 +233,48 @@ public final class SnowPreferences: ObservableObject {
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        if let rawTheme = defaults.string(forKey: "snow.theme"),
+           let parsed = WeatherTheme(rawValue: rawTheme) {
+            self.theme = parsed
+        } else {
+            self.theme = .snow
+        }
         self.isEnabled = defaults.object(forKey: "snow.isEnabled") as? Bool ?? true
         let savedFlakes = defaults.object(forKey: "snow.flakeLimit") as? Double ?? 260
         self.flakeLimit = min(480, max(60, savedFlakes))
         let savedDrift = defaults.object(forKey: "snow.maxDrift") as? Double ?? 10
         self.maxDrift = min(18, max(5, savedDrift))
+        let lim = Self.maxWindMagnitude
         let savedWind = defaults.object(forKey: "snow.wind") as? Double ?? 0
-        self.wind = min(1.2, max(-1.2, savedWind))
+        self.wind = min(lim, max(-lim, savedWind))
+        self.gustyWind = defaults.object(forKey: "snow.gustyWind") as? Bool ?? false
         self.showShovel = defaults.object(forKey: "snow.showShovel") as? Bool ?? true
         self.showSnowman = defaults.object(forKey: "snow.showSnowman") as? Bool ?? true
         self.dockSnow = defaults.object(forKey: "snow.dockSnow") as? Bool ?? true
+    }
+
+    public var activeDirectionPreset: WeatherDirectionPreset? {
+        if gustyWind { return .gusts }
+        if abs(wind) <= 0.12 { return .down }
+        if wind <= -0.8 { return .left }
+        if wind >= 0.8 { return .right }
+        return nil
+    }
+
+    public func applyDirectionPreset(_ preset: WeatherDirectionPreset) {
+        switch preset {
+        case .left:
+            gustyWind = false
+            wind = -1.35
+        case .down:
+            gustyWind = false
+            wind = 0
+        case .right:
+            gustyWind = false
+            wind = 1.35
+        case .gusts:
+            gustyWind = true
+        }
     }
 
     public func resetWeather() {
@@ -69,6 +282,7 @@ public final class SnowPreferences: ObservableObject {
         flakeLimit = 260
         maxDrift = 10
         wind = 0
+        gustyWind = false
         showShovel = true
         showSnowman = true
         dockSnow = true
@@ -135,10 +349,65 @@ public final class ExclusionStore: ObservableObject {
     }
 }
 
-// MARK: - Pure geometry & Dock visibility helpers (tested)
+// MARK: - Weather physics & geometry helpers (tested)
 
 public let snowCornerRadius: CGFloat = 10
 public let dockCornerRadius: CGFloat = 20
+
+public func effectiveWind(baseWind: CGFloat, gusty: Bool, timeSeconds: CGFloat, theme: WeatherTheme) -> CGFloat {
+    var w = baseWind
+    if gusty {
+        let swing: CGFloat = (theme == .desert) ? 1.55 : 1.25
+        let gust = sin(timeSeconds * 0.55) * swing + 0.42 * sin(timeSeconds * 1.37)
+        w = max(-2.6, min(2.6, baseWind * 0.55 + gust))
+    } else if theme == .desert && abs(baseWind) < 0.15 {
+        // Desert sand always carries a subtle natural thermal breeze even in calm mode
+        w += 0.55
+    }
+    return w
+}
+
+public func particleStepVelocity(
+    theme: WeatherTheme,
+    size: CGFloat,
+    baseVy: CGFloat,
+    phase: CGFloat,
+    sway: CGFloat,
+    wind: CGFloat
+) -> CGVector {
+    switch theme {
+    case .snow:
+        return CGVector(dx: sin(phase) * sway + wind * 1.15, dy: baseVy)
+    case .rain:
+        return CGVector(dx: wind * 3.2 + sin(phase) * 0.08, dy: baseVy)
+    case .autumn:
+        let glide = sin(phase) * (sway * 1.9) + cos(phase * 0.5) * 0.35
+        let lift = -abs(sin(phase)) * 0.22
+        return CGVector(dx: glide + wind * 1.45, dy: max(0.45, baseVy + lift))
+    case .desert:
+        let wave = sin(phase * 1.6) * (sway * 0.8)
+        return CGVector(dx: wind * 2.85 + wave, dy: baseVy)
+    }
+}
+
+/// Checks whether a falling raindrop hits the planted/held mini umbrella canopy.
+/// Canopy dome sits ~20pt above the umbrella foot with half-width `canopyRadius`.
+public func hitsUmbrellaCanopy(
+    prevPoint: CGPoint,
+    currPoint: CGPoint,
+    umbrellaFoot: CGPoint,
+    canopyRadius: CGFloat = 21
+) -> Bool {
+    let canopyY = umbrellaFoot.y - 21
+    let minX = umbrellaFoot.x - canopyRadius
+    let maxX = umbrellaFoot.x + canopyRadius
+    guard currPoint.x >= minX && currPoint.x <= maxX else { return false }
+    let normX = (currPoint.x - umbrellaFoot.x) / max(1, canopyRadius)
+    let domeOffset = (1 - normX * normX) * 7.5
+    let domeY = canopyY - domeOffset
+    return (prevPoint.y <= domeY + 4 && currPoint.y >= domeY - 2) ||
+           (currPoint.y >= domeY && currPoint.y <= umbrellaFoot.y + 2 && prevPoint.y <= umbrellaFoot.y)
+}
 
 public func windowCornerInset(_ ix: Int, width n: Int, radius: CGFloat = snowCornerRadius) -> CGFloat {
     let d = CGFloat(min(ix, n - ix))
@@ -147,8 +416,6 @@ public func windowCornerInset(_ ix: Int, width n: Int, radius: CGFloat = snowCor
     return radius - (radius * radius - t * t).squareRoot()
 }
 
-/// Computes the vertical interval `(upperY, lowerY)` of the snow drift at column `ix`.
-/// When `isDock` is true, uses the larger rounded Dock capsule radius (`~20pt`) and wraps smoothly down both rounded ends of the Dock.
 public func driftVerticalSpan(
     windowTop: CGFloat,
     menuBarH: CGFloat,
@@ -165,7 +432,6 @@ public func driftVerticalSpan(
     let squeezed = max(0, h - upH)
     let d = CGFloat(min(ix, n - ix))
     if isDock {
-        // Smooth wrap around the rounded left/right ends of the Dock capsule
         let endCap = min(1, d / 5.0)
         let cornerWrap = d < rad ? (1.0 - d / rad) * min(h * 0.55, 5.5) : 0
         let downH = (2.2 + cornerWrap) * endCap
@@ -177,9 +443,6 @@ public func driftVerticalSpan(
     }
 }
 
-/// Determines whether snow on the macOS Dock should be active:
-/// - Active when all app windows are hidden (`appWindowRects.isEmpty`) or only non-maximized windows are open without overlapping the Dock.
-/// - Immediately cleared (`false`) when the Dock is hidden (`bottomInset < 32`), when any window is fullscreen / maximized (`>= 85%` of workspace width & height), or when any window overlaps the Dock area.
 public func shouldShowDockSnow(
     screenSize: CGSize,
     menuBarH: CGFloat,
@@ -191,15 +454,12 @@ public func shouldShowDockSnow(
     let workW = screenSize.width
     let workH = max(1, screenSize.height - menuBarH - bottomInset)
     for r in appWindowRects {
-        // Fullscreen window
         if r.width >= screenSize.width * 0.95 && r.height >= screenSize.height * 0.95 {
             return false
         }
-        // Fully expanded / maximized window filling the desktop workspace
         if r.width >= workW * 0.85 && r.height >= workH * 0.85 {
             return false
         }
-        // Window overlapping or touching the Dock capsule
         if r.maxY >= dockRect.minY - 10 && r.maxX > dockRect.minX + 8 && r.minX < dockRect.maxX - 8 {
             return false
         }
@@ -264,7 +524,7 @@ public struct AppReportDiagnostic {
         let trimmed = comment.trimmingCharacters(in: .whitespacesAndNewlines)
         var lines: [String] = []
         lines.append("### Описание проблемы")
-        lines.append(trimmed.isEmpty ? "_Опишите, что не так со снегом в этом приложении_" : trimmed)
+        lines.append(trimmed.isEmpty ? "_Опишите, что не так с погодой в этом приложении_" : trimmed)
         lines.append("")
         lines.append("### Скриншот")
         if hasScreenshotInClipboard {
@@ -276,12 +536,12 @@ public struct AppReportDiagnostic {
         lines.append("### Диагностика приложения")
         lines.append("- **Приложение:** \(appName) (`\(bundleID.isEmpty ? "unknown" : bundleID)`, v\(appVersion.isEmpty ? "?" : appVersion))")
         lines.append("- **Окно:** `x=\(Int(windowFrame.minX)), y=\(Int(windowFrame.minY)), w=\(Int(windowFrame.width)), h=\(Int(windowFrame.height))` (menuBarH=`\(Int(menuBarHeight))`)")
-        lines.append("- **Snowtop:** `v\(snowtopVersion)` | macOS `\(macOSVersion)`")
+        lines.append("- **Snowtop:** `v\(snowtopVersion)` | Тема: `\(SnowPreferences.shared.theme.rawValue)` | macOS `\(macOSVersion)`")
         return lines.joined(separator: "\n")
     }
 
     public func makeGitHubIssueURL(repo: String, comment: String, hasScreenshotInClipboard: Bool) -> URL? {
-        let title = "[App] \(appName): снег ложится некорректно"
+        let title = "[App] \(appName): погода ложится некорректно"
         let body = formatMarkdown(comment: comment, hasScreenshotInClipboard: hasScreenshotInClipboard)
         var comps = URLComponents(string: "https://github.com/\(repo)/issues/new")
         comps?.queryItems = [

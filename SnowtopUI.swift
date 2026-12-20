@@ -217,6 +217,15 @@ final class PopoverViewModel: ObservableObject {
     }
 }
 
+private func themeAccentColor(_ theme: WeatherTheme) -> Color {
+    switch theme {
+    case .snow: return Color(red: 0.22, green: 0.68, blue: 0.98)
+    case .rain: return Color(red: 0.08, green: 0.62, blue: 0.94)
+    case .autumn: return Color(red: 0.90, green: 0.43, blue: 0.12)
+    case .desert: return Color(red: 0.85, green: 0.60, blue: 0.16)
+    }
+}
+
 struct SnowtopPopoverView: View {
     @ObservedObject var prefs = SnowPreferences.shared
     @ObservedObject var exclusions = ExclusionStore.shared
@@ -234,8 +243,8 @@ struct SnowtopPopoverView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .padding(.horizontal, 14)
-            .padding(.top, 10)
-            .padding(.bottom, 8)
+            .padding(.top, 9)
+            .padding(.bottom, 7)
 
             Group {
                 switch vm.tab {
@@ -252,11 +261,12 @@ struct SnowtopPopoverView: View {
             Divider()
             footerBar
         }
-        .frame(width: 348, height: 504)
+        .frame(width: 356, height: 598)
     }
 
     private var headerBar: some View {
-        HStack(spacing: 10) {
+        let th = prefs.theme
+        return HStack(spacing: 10) {
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
                 .interpolation(.high)
@@ -270,37 +280,131 @@ struct SnowtopPopoverView: View {
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(.secondary)
                 }
-                Text(prefs.isEnabled ? "Снег идёт поверх окон" : "Снегопад на паузе")
+                Text(prefs.isEnabled ? th.activeStatusText : th.pausedStatusText)
                     .font(.system(size: 11))
                     .foregroundColor(.secondary)
+                    .lineLimit(1)
             }
             Spacer()
-            Toggle("Снегопад", isOn: $prefs.isEnabled)
+            Toggle("Активно", isOn: $prefs.isEnabled)
                 .toggleStyle(.switch)
                 .labelsHidden()
-                .help(prefs.isEnabled ? "Поставить снег на паузу" : "Включить снег")
+                .help(prefs.isEnabled ? th.pauseActionTitle : th.resumeActionTitle)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 11)
+        .padding(.vertical, 10)
     }
 
     private var weatherTab: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            VStack(alignment: .leading, spacing: 4) {
+        let th = prefs.theme
+        let accent = themeAccentColor(th)
+        return VStack(alignment: .leading, spacing: 11) {
+            // 1. Season / Weather Theme Switcher
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Сезон и атмосфера")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundColor(.secondary)
+
+                HStack(spacing: 6) {
+                    ForEach(WeatherTheme.allCases) { item in
+                        let selected = (prefs.theme == item)
+                        let itemAccent = themeAccentColor(item)
+                        Button {
+                            prefs.theme = item
+                        } label: {
+                            VStack(spacing: 4) {
+                                Image(systemName: NSImage(systemSymbolName: item.symbolName, accessibilityDescription: nil) != nil ? item.symbolName : item.fallbackSymbolName)
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundColor(selected ? itemAccent : .secondary)
+                                Text(item.title)
+                                    .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                                    .foregroundColor(selected ? .primary : .secondary)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 7)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8)
+                                    .fill(selected ? itemAccent.opacity(0.15) : Color.primary.opacity(0.04))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8)
+                                    .stroke(selected ? itemAccent.opacity(0.65) : Color.primary.opacity(0.08), lineWidth: selected ? 1.2 : 1)
+                            )
+                            .contentShape(RoundedRectangle(cornerRadius: 8))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            // 2. Direction Presets + Fine Angle / Wind Slider
+            VStack(alignment: .leading, spacing: 5) {
                 HStack {
-                    Text("Интенсивность снега")
+                    Text("Направление и наклон")
+                        .font(.system(size: 12, weight: .medium))
+                    Spacer()
+                    Text(directionStatusLabel)
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundColor(.secondary)
+                }
+
+                HStack(spacing: 5) {
+                    ForEach(WeatherDirectionPreset.allCases) { preset in
+                        let active = (prefs.activeDirectionPreset == preset)
+                        Button {
+                            prefs.applyDirectionPreset(preset)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: preset.symbolName)
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                Text(preset.title)
+                                    .font(.system(size: 11, weight: active ? .semibold : .regular))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 5)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .fill(active ? accent.opacity(0.16) : Color.primary.opacity(0.04))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .stroke(active ? accent.opacity(0.6) : Color.primary.opacity(0.08), lineWidth: 1)
+                            )
+                            .contentShape(RoundedRectangle(cornerRadius: 6))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                Slider(
+                    value: Binding(
+                        get: { prefs.wind },
+                        set: { newVal in
+                            if prefs.gustyWind { prefs.gustyWind = false }
+                            prefs.wind = newVal
+                        }
+                    ),
+                    in: -SnowPreferences.maxWindMagnitude...SnowPreferences.maxWindMagnitude,
+                    step: 0.1
+                )
+            }
+
+            // 3. Intensity & Pile Height Sliders
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Text(th.intensityTitle)
                         .font(.system(size: 12, weight: .medium))
                     Spacer()
                     Text(intensityLabel)
                         .font(.system(size: 11).monospacedDigit())
                         .foregroundColor(.secondary)
                 }
-                Slider(value: $prefs.flakeLimit, in: 60...460, step: 20)
+                Slider(value: $prefs.flakeLimit, in: 60...480, step: 20)
             }
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 3) {
                 HStack {
-                    Text("Высота сугробов")
+                    Text(th.pileTitle)
                         .font(.system(size: 12, weight: .medium))
                     Spacer()
                     Text("\(Int(prefs.maxDrift)) pt")
@@ -310,34 +414,17 @@ struct SnowtopPopoverView: View {
                 Slider(value: $prefs.maxDrift, in: 5...18, step: 1)
             }
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("Боковой ветер")
-                        .font(.system(size: 12, weight: .medium))
-                    Spacer()
-                    if abs(prefs.wind) > 0.04 {
-                        Button("Штиль") { prefs.wind = 0 }
-                            .buttonStyle(.link)
-                            .font(.system(size: 11))
-                    } else {
-                        Text("Штиль")
-                            .font(.system(size: 11))
-                            .foregroundColor(.secondary)
-                    }
-                }
-                Slider(value: $prefs.wind, in: -1.2...1.2, step: 0.1)
-            }
-
             Divider()
 
-            VStack(alignment: .leading, spacing: 8) {
-                Toggle("Снег на панели Dock (когда окна скрыты)", isOn: $prefs.dockSnow)
+            // 4. Seasonal Props & Dock Toggles
+            VStack(alignment: .leading, spacing: 7) {
+                Toggle(th.dockToggleTitle, isOn: $prefs.dockSnow)
                     .font(.system(size: 12, weight: .medium))
 
-                Toggle("Маленькая лопатка для чистки снега", isOn: $prefs.showShovel)
+                Toggle(th.toolToggleTitle, isOn: $prefs.showShovel)
                     .font(.system(size: 12, weight: .medium))
 
-                Toggle("Маленький снеговичок в сугробе", isOn: $prefs.showSnowman)
+                Toggle(th.mascotToggleTitle, isOn: $prefs.showSnowman)
                     .font(.system(size: 12, weight: .medium))
             }
 
@@ -345,7 +432,8 @@ struct SnowtopPopoverView: View {
                 Button {
                     vm.onClearSnow?()
                 } label: {
-                    Label("Стереть сугробы", systemImage: "wind.snow")
+                    let sym = NSImage(systemSymbolName: th.clearButtonSymbol, accessibilityDescription: nil) != nil ? th.clearButtonSymbol : "wind"
+                    Label(th.clearButtonTitle, systemImage: sym)
                         .frame(maxWidth: .infinity)
                 }
                 .controlSize(.regular)
@@ -369,20 +457,52 @@ struct SnowtopPopoverView: View {
             .font(.system(size: 12))
         }
         .padding(.horizontal, 16)
-        .padding(.top, 6)
+        .padding(.top, 4)
+    }
+
+    private var directionStatusLabel: String {
+        if prefs.gustyWind {
+            return "Живые порывы"
+        }
+        if abs(prefs.wind) <= 0.08 {
+            return "Вертикально (0.0)"
+        }
+        let dir = prefs.wind < 0 ? "Влево" : "Вправо"
+        return String(format: "%@ (%.1f)", dir, abs(prefs.wind))
     }
 
     private var intensityLabel: String {
-        switch prefs.flakeLimit {
-        case ..<140: return "Тихий (\(Int(prefs.flakeLimit)))"
-        case ..<320: return "Умеренный (\(Int(prefs.flakeLimit)))"
-        default: return "Метель (\(Int(prefs.flakeLimit)))"
+        switch prefs.theme {
+        case .snow:
+            switch prefs.flakeLimit {
+            case ..<150: return "Тихий (\(Int(prefs.flakeLimit)))"
+            case ..<330: return "Умеренный (\(Int(prefs.flakeLimit)))"
+            default: return "Метель (\(Int(prefs.flakeLimit)))"
+            }
+        case .rain:
+            switch prefs.flakeLimit {
+            case ..<150: return "Морось (\(Int(prefs.flakeLimit)))"
+            case ..<330: return "Дождь (\(Int(prefs.flakeLimit)))"
+            default: return "Ливень (\(Int(prefs.flakeLimit)))"
+            }
+        case .autumn:
+            switch prefs.flakeLimit {
+            case ..<150: return "Редкий (\(Int(prefs.flakeLimit)))"
+            case ..<330: return "Парковый (\(Int(prefs.flakeLimit)))"
+            default: return "Вихрь листвы (\(Int(prefs.flakeLimit)))"
+            }
+        case .desert:
+            switch prefs.flakeLimit {
+            case ..<150: return "Позёмка (\(Int(prefs.flakeLimit)))"
+            case ..<330: return "Самум (\(Int(prefs.flakeLimit)))"
+            default: return "Песчаная буря (\(Int(prefs.flakeLimit)))"
+            }
         }
     }
 
     private var exclusionsTab: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Поверх исключённых приложений снег и лопатка скрываются:")
+            Text("Поверх исключённых приложений погода и фигурки скрываются:")
                 .font(.system(size: 11.5))
                 .foregroundColor(.secondary)
 
@@ -393,7 +513,7 @@ struct SnowtopPopoverView: View {
                         .foregroundColor(.secondary)
                     Text("Исключений пока нет")
                         .font(.system(size: 12, weight: .medium))
-                    Text("Снег ложится на все открытые окна. Добавьте приложение ниже, чтобы отключить снег для него.")
+                    Text("Эффекты работают на всех открытых окнах. Добавьте приложение ниже, чтобы отключить погоду для него.")
                         .font(.system(size: 11))
                         .foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
@@ -462,7 +582,7 @@ struct SnowtopPopoverView: View {
                         .frame(maxWidth: .infinity)
                 }
 
-                Button("Выбрать .app…") {
+                Button("Выбрать .app...") {
                     vm.pickAppFromFinder()
                 }
             }
@@ -505,7 +625,7 @@ struct SnowtopPopoverView: View {
                 } label: {
                     Label("Снять область", systemImage: "camera.viewfinder")
                 }
-                Button("Файл…") {
+                Button("Файл...") {
                     vm.pickScreenshotFile()
                 }
                 if let shot = vm.screenshot {
@@ -531,7 +651,7 @@ struct SnowtopPopoverView: View {
 
             TextEditor(text: $vm.reportComment)
                 .font(.system(size: 12))
-                .frame(height: 68)
+                .frame(height: 84)
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.16), lineWidth: 1))
 
             if !vm.statusMessage.isEmpty {
