@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="ru" data-theme="night">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Snowtop · Статистика скачиваний и установок</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="stylesheet" href="/styles.css">
+  <style>
+    .stats-wrap { padding: 48px 0 72px; }
+    .stats-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 28px;
+    }
+    .stats-top h1 {
+      margin: 6px 0 6px;
+      font-size: clamp(1.7rem, 3.2vw, 2.4rem);
+      letter-spacing: -0.025em;
+    }
+    .stats-top p { margin: 0; color: var(--muted); font-size: 0.96rem; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-bottom: 26px;
+    }
+    .kpi-card {
+      padding: 20px 22px;
+      border-radius: 16px;
+      background: var(--surface);
+      border: 1px solid var(--hairline);
+      box-shadow: var(--card-rim);
+    }
+    .kpi-label {
+      font-size: 0.82rem;
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .kpi-val {
+      margin: 8px 0 4px;
+      font-size: 2.15rem;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+    }
+    .kpi-sub {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--accent);
+    }
+    .panels-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 16px;
+    }
+    .stat-panel {
+      padding: 20px 22px;
+      border-radius: 16px;
+      background: var(--surface);
+      border: 1px solid var(--hairline);
+    }
+    .stat-panel h2 {
+      margin: 0 0 14px;
+      font-size: 1.02rem;
+      font-weight: 600;
+    }
+    .stat-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .stat-list li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--hairline);
+      font-size: 0.88rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .stat-list li:last-child { border-bottom: none; padding-bottom: 0; }
+    .stat-list code {
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      color: var(--text);
+    }
+    .stat-badge {
+      padding: 2px 9px;
+      border-radius: 99px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+    .api-bar {
+      margin-top: 24px;
+      padding: 14px 18px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--hairline);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="nav-outer">
+    <header class="pill-navbar">
+      <a class="brand" href="/">
+        <img src="/icon.svg" alt="" width="30" height="30" aria-hidden="true">
+        <span class="brand-name">Snowtop</span>
+      </a>
+      <div class="nav-actions">
+        <a class="ghost-pill-btn" href="/">На главную</a>
+        <button type="button" class="keycap-cta" id="refresh-stats-btn">Обновить данные</button>
+      </div>
+    </header>
+  </div>
+
+  <main class="container stats-wrap">
+    <div class="stats-top">
+      <div>
+        <span class="eyebrow-mono">ТЕЛЕМЕТРИЯ SNOWTOP</span>
+        <h1>Воронка скачиваний и живых установок.</h1>
+        <p id="stats-updated">Загрузка свежих метрик из Vercel Blob и GitHub Releases...</p>
+      </div>
+    </div>
+
+    <section class="kpi-grid" aria-label="Ключевые показатели">
+      <div class="kpi-card">
+        <div class="kpi-label">Уникальные Mac с Snowtop.app</div>
+        <div class="kpi-val" id="k-unique-macs">0</div>
+        <div class="kpi-sub" id="k-dau-sub">Активны сегодня: 0 · За 7 дней: 0</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-label">Клики «Скачать .zip» на сайте</div>
+        <div class="kpi-val" id="k-web-dl">0</div>
+        <div class="kpi-sub">Редирект в GitHub Releases</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-label">Скачивания из GitHub Releases</div>
+        <div class="kpi-val" id="k-gh-dl">0</div>
+        <div class="kpi-sub" id="k-gh-latest">Последний релиз: 0</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-label">Установки через Терминал</div>
+        <div class="kpi-val" id="k-term-done">0</div>
+        <div class="kpi-sub" id="k-term-fetch">Запусков install.sh: 0</div>
+      </div>
+    </section>
+
+    <section class="panels-grid">
+      <div class="stat-panel">
+        <h2>Кнопки скачивания на сайте</h2>
+        <ul class="stat-list" id="list-sources"><li><span>Нет данных</span><span class="stat-badge">0</span></li></ul>
+      </div>
+
+      <div class="stat-panel">
+        <h2>Архитектура и версии на Mac</h2>
+        <ul class="stat-list" id="list-arch"><li><span>Ожидание первых пингов v1.2.1+</span><span class="stat-badge">0</span></li></ul>
+      </div>
+
+      <div class="stat-panel">
+        <h2>Выбранные сезоны в приложении</h2>
+        <ul class="stat-list" id="list-themes"><li><span>Ожидание первых пингов v1.2.1+</span><span class="stat-badge">0</span></li></ul>
+      </div>
+
+      <div class="stat-panel">
+        <h2>Страны (скачивания и запуски)</h2>
+        <ul class="stat-list" id="list-countries"><li><span>Нет данных</span><span class="stat-badge">0</span></li></ul>
+      </div>
+
+      <div class="stat-panel">
+        <h2>Скачивания по релизам GitHub</h2>
+        <ul class="stat-list" id="list-releases"><li><span>Загрузка...</span><span class="stat-badge">0</span></li></ul>
+      </div>
+
+      <div class="stat-panel">
+        <h2>Активность по дням (UTC)</h2>
+        <ul class="stat-list" id="list-days"><li><span>Нет данных</span><span class="stat-badge">0</span></li></ul>
+      </div>
+    </section>
+
+    <div class="api-bar">
+      <span>JSON API для терминала и агентов: <code>curl -s https://snowtop-chi.vercel.app/api/stats</code></span>
+      <span id="storage-pill">Хранилище: проверка...</span>
+    </div>
+  </main>
+
+  <script>
+    (() => {
+      const THEME_NAMES = { snow: 'Зима (снег)', rain: 'Дождь (ливень)', autumn: 'Осень (листопад)', desert: 'Пустыня (барханы)' };
+      const SRC_NAMES = { hero: ' Главный экран (Hero)', navbar: 'Шапка сайта (Navbar)', setup: 'Быстрый старт (Setup)', footer: 'Подвал сайта (Footer)', direct: 'Прямая ссылка /download' };
+
+      function fillList(elId, obj, labelMap) {
+        const el = document.getElementById(elId);
+        if (!el) return;
+        const entries = Object.entries(obj || {}).sort((a, b) => b[1] - a[1]);
+        if (!entries.length) {
+          el.innerHTML = '<li><span style="color:var(--muted)">Пока 0 записей</span><span class="stat-badge">0</span></li>';
+          return;
+        }
+        el.innerHTML = entries
+          .map(([k, v]) => {
+            const name = (labelMap && labelMap[k]) ? labelMap[k] : k;
+            return `<li><code>${name}</code><span class="stat-badge">${v}</span></li>`;
+          })
+          .join('');
+      }
+
+      async function loadStats() {
+        const upd = document.getElementById('stats-updated');
+        try {
+          const res = await fetch('/api/stats?t=' + Date.now(), { cache: 'no-store' });
+          const d = await res.json();
+          const f = d.funnel || {};
+          const b = d.breakdowns || {};
+          const gh = d.github || {};
+
+          document.getElementById('k-unique-macs').textContent = f.uniqueMacAppInstalls ?? 0;
+          document.getElementById('k-dau-sub').textContent = `Активны сегодня: ${f.activeMacsToday ?? 0} · За 7 дней: ${f.activeMacsLast7d ?? 0}`;
+          document.getElementById('k-web-dl').textContent = f.webDownloadClicks ?? 0;
+          document.getElementById('k-gh-dl').textContent = f.githubReleaseDownloadsTotal ?? 0;
+          document.getElementById('k-gh-latest').textContent = gh.latestRelease
+            ? `Последний ${gh.latestRelease.tag}: ${gh.latestRelease.downloads} скач. · ★ ${gh.stars || 0}`
+            : `Звёзд на GitHub: ${gh.stars || 0}`;
+          document.getElementById('k-term-done').textContent = f.terminalInstallsCompleted ?? 0;
+          document.getElementById('k-term-fetch').textContent = `Запусков install.sh: ${f.terminalScriptRuns ?? 0}`;
+
+          fillList('list-sources', b.downloadsBySource, SRC_NAMES);
+
+          const archMerged = {};
+          Object.entries(b.macsByArch || {}).forEach(([k, v]) => { archMerged[`Mac (${k})`] = v; });
+          Object.entries(b.macsByVersion || {}).forEach(([k, v]) => { archMerged[`Версия v${k}`] = v; });
+          fillList('list-arch', archMerged);
+
+          fillList('list-themes', b.macsByTheme, THEME_NAMES);
+
+          const countries = { ...(b.downloadsByCountry || {}) };
+          Object.entries(b.macsByCountry || {}).forEach(([k, v]) => {
+            countries[k] = (countries[k] || 0) + v;
+          });
+          fillList('list-countries', countries);
+
+          const relMap = {};
+          (gh.releases || []).forEach((r) => { relMap[r.tag] = r.downloads; });
+          fillList('list-releases', relMap);
+
+          const days = {};
+          Object.entries(b.downloadsByDay || {}).forEach(([day, cnt]) => {
+            days[`${day} · скачивания`] = cnt;
+          });
+          Object.entries(b.dauByDay || {}).forEach(([day, cnt]) => {
+            days[`${day} · активные Mac`] = cnt;
+          });
+          fillList('list-days', days);
+
+          document.getElementById('storage-pill').textContent = d.storageConnected
+            ? 'Хранилище Vercel Blob: подключено'
+            : 'Хранилище Vercel Blob: токен не найден';
+          upd.textContent = 'Обновлено: ' + new Date(d.generatedAt).toLocaleString('ru-RU');
+        } catch (e) {
+          upd.textContent = 'Не удалось загрузить статистику: ' + e.message;
+        }
+      }
+
+      document.getElementById('refresh-stats-btn').addEventListener('click', loadStats);
+      loadStats();
+    })();
+  </script>
+</body>
+</html>

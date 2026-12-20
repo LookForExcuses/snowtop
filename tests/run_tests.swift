@@ -142,6 +142,14 @@ struct TestRunner {
         expect(dockEndSpan.upperY > dockMidSpan.upperY + 5, "Dock snow curves downward along rounded capsule ends")
         expect(dockEndSpan.lowerY - dockEndSpan.upperY >= 3.5, "Dock end wrap retains visible snow thickness around capsule corner")
 
+        // 8. Anonymous install & active usage telemetry payload
+        let telPayload1 = AnonymousTelemetry.makePayload(defaults: defaults, appVersion: "1.2.1", theme: .rain)
+        expect(telPayload1["event"] == "first_launch", "First telemetry payload records first_launch")
+        expect((telPayload1["installId"]?.count ?? 0) >= 32, "Generated installId is a valid UUID string")
+        expect(telPayload1["theme"] == "rain" && telPayload1["appVersion"] == "1.2.1", "Telemetry payload encodes theme & version")
+        let telPayload2 = AnonymousTelemetry.makePayload(defaults: defaults, appVersion: "1.2.1", theme: .desert)
+        expect(telPayload2["installId"] == telPayload1["installId"] && telPayload2["event"] == "app_launch", "Subsequent launch reuses stable installId and sends app_launch")
+
         print("ALL TESTS PASSED")
     }
 }

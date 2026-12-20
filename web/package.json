@@ -1,0 +1,13 @@
+{
+  "name": "snowtop-web",
+  "version": "1.2.1",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@vercel/blob": "^2.0.0",
+    "@vercel/functions": "^3.10.0"
+  }
+}

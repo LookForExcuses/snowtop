@@ -1,20 +1,16 @@
 {
   "cleanUrls": true,
-  "redirects": [
+  "rewrites": [
+    {
+      "source": "/install.sh",
+      "destination": "/api/install"
+    },
     {
       "source": "/download",
-      "destination": "/downloads/Snowtop-1.2.0.zip",
-      "permanent": false
+      "destination": "/api/download?src=direct"
     }
   ],
   "headers": [
-    {
-      "source": "/install.sh",
-      "headers": [
-        { "key": "Content-Type", "value": "text/plain; charset=utf-8" },
-        { "key": "Cache-Control", "value": "public, max-age=300" }
-      ]
-    },
     {
       "source": "/downloads/(.*)",
       "headers": [

@@ -4,7 +4,7 @@ import ServiceManagement
 import Combine
 
 let repo = "LookForExcuses/snowtop"
-let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.2.0"
+let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.2.1"
 let dockSurfaceID = -900_001
 
 struct Flake {
@@ -1728,8 +1728,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.handleThemeChange(newTheme)
             }
 
+        AnonymousTelemetry.ping(appVersion: appVersion, theme: SnowPreferences.shared.theme)
         Updater.check(silent: true)
-        Timer.scheduledTimer(withTimeInterval: 86400, repeats: true) { _ in Updater.check(silent: true) }
+        Timer.scheduledTimer(withTimeInterval: 86400, repeats: true) { _ in
+            AnonymousTelemetry.ping(appVersion: appVersion, theme: SnowPreferences.shared.theme, event: "daily_active")
+            Updater.check(silent: true)
+        }
         let t = Timer(timeInterval: 1.0 / 120, repeats: true) { _ in self.tick() }
         RunLoop.main.add(t, forMode: .common)
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
@@ -1744,6 +1748,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         snowman?.view.needsDisplay = true
         guard newTheme != lastAppliedTheme else { return }
         lastAppliedTheme = newTheme
+        AnonymousTelemetry.ping(appVersion: appVersion, theme: newTheme, event: "theme_change")
         clear()
         flakes.removeAll()
         bursts.removeAll()

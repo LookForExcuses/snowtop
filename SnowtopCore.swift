@@ -552,3 +552,69 @@ public struct AppReportDiagnostic {
         return comps?.url
     }
 }
+
+// MARK: - Anonymous Install & Active Usage Telemetry (zero PII)
+
+public enum AnonymousTelemetry {
+    private static let installIDKey = "snowtop.anonymousInstallID"
+
+    public static func installID(defaults: UserDefaults = .standard) -> (id: String, isFirstLaunch: Bool) {
+        if let existing = defaults.string(forKey: installIDKey), existing.count >= 8 {
+            return (existing, false)
+        }
+        let fresh = UUID().uuidString.lowercased()
+        defaults.set(fresh, forKey: installIDKey)
+        return (fresh, true)
+    }
+
+    public static func currentCPUArch() -> String {
+        #if arch(arm64)
+        return "arm64"
+        #elseif arch(x86_64)
+        return "x86_64"
+        #else
+        return "unknown"
+        #endif
+    }
+
+    public static func currentMacOSVersion() -> String {
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        return "\(v.majorVersion).\(v.minorVersion).\(v.patchVersion)"
+    }
+
+    public static func makePayload(
+        defaults: UserDefaults = .standard,
+        appVersion: String,
+        theme: WeatherTheme,
+        event: String? = nil
+    ) -> [String: String] {
+        let info = installID(defaults: defaults)
+        let resolvedEvent = event ?? (info.isFirstLaunch ? "first_launch" : "app_launch")
+        return [
+            "installId": info.id,
+            "event": resolvedEvent,
+            "appVersion": appVersion,
+            "osVersion": currentMacOSVersion(),
+            "arch": currentCPUArch(),
+            "theme": theme.rawValue
+        ]
+    }
+
+    public static func ping(
+        defaults: UserDefaults = .standard,
+        appVersion: String,
+        theme: WeatherTheme,
+        event: String? = nil,
+        endpoint: URL = URL(string: "https://snowtop-chi.vercel.app/api/telemetry")!
+    ) {
+        let payload = makePayload(defaults: defaults, appVersion: appVersion, theme: theme, event: event)
+        guard let body = try? JSONSerialization.data(withJSONObject: payload, options: []) else { return }
+        var req = URLRequest(url: endpoint)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 5
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("Snowtop/\(appVersion)", forHTTPHeaderField: "User-Agent")
+        req.httpBody = body
+        URLSession.shared.dataTask(with: req) { _, _, _ in }.resume()
+    }
+}
