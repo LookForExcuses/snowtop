@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/LookForExcuses/snowtop/releases/latest"><img src="https://img.shields.io/badge/release-v1.2.1-56C2FF?style=flat-square&labelColor=0D1117" alt="Release v1.2.1"></a>
+  <a href="https://github.com/LookForExcuses/snowtop/releases/latest"><img src="https://img.shields.io/badge/release-v1.2.2-56C2FF?style=flat-square&labelColor=0D1117" alt="Release v1.2.2"></a>
   <a href="https://snowtop-chi.vercel.app"><img src="https://img.shields.io/badge/website-snowtop--chi.vercel.app-38BDF8?style=flat-square&labelColor=0D1117" alt="Website"></a>
   <img src="https://img.shields.io/badge/macOS-13.0%2B-94A3B8?style=flat-square&labelColor=0D1117" alt="macOS 13+">
   <img src="https://img.shields.io/badge/arch-Apple_Silicon_%26_Intel-94A3B8?style=flat-square&labelColor=0D1117" alt="Universal Binary">
@@ -56,7 +56,7 @@ curl -fsSL https://raw.githubusercontent.com/LookForExcuses/snowtop/main/install
 
 ### Manual download
 
-1. Download `Snowtop-1.2.1.zip` from the [Official Website](https://snowtop-chi.vercel.app) or [GitHub Releases](https://github.com/LookForExcuses/snowtop/releases/latest).
+1. Download `Snowtop-1.2.2.zip` from the [Official Website](https://snowtop-chi.vercel.app) or [GitHub Releases](https://github.com/LookForExcuses/snowtop/releases/latest).
 2. Unzip and move `Snowtop.app` into `/Applications`.
 3. Snowtop is ad-hoc signed without Apple notarization. If Gatekeeper asks on first manual launch, right-click `Snowtop.app` and select **Open**, or clear quarantine once:
    ```sh
@@ -93,8 +93,8 @@ Watch the 24-second Cinetic launch film and test all 4 seasons live in your brow
 Snowtop compiles directly with Xcode Command Line Tools (`swiftc`, AppKit, SwiftUI) with zero external Swift dependencies.
 
 ```sh
-# Build universal binary (dist/Snowtop.app + dist/Snowtop-1.2.1.zip)
-sh scripts/build.sh 1.2.1
+# Build universal binary (dist/Snowtop.app + dist/Snowtop-1.2.2.zip)
+sh scripts/build.sh 1.2.2
 
 # Run core physics, wind vector, umbrella collision, Dock wrapping, and telemetry unit tests
 swift SnowtopCore.swift tests/run_tests.swift

@@ -2,9 +2,10 @@ import Cocoa
 import SwiftUI
 import ServiceManagement
 import Combine
+import UserNotifications
 
 let repo = "LookForExcuses/snowtop"
-let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.2.1"
+let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.2.2"
 let dockSurfaceID = -900_001
 
 struct Flake {
@@ -689,67 +690,221 @@ func step(_ bounds: CGRect) {
 }
 
 enum Updater {
-    static func newer(_ a: String, than b: String) -> Bool {
-        let x = a.split(separator: ".").map { Int($0) ?? 0 }, y = b.split(separator: ".").map { Int($0) ?? 0 }
-        for i in 0..<max(x.count, y.count) {
-            let p = i < x.count ? x[i] : 0, q = i < y.count ? y[i] : 0
-            if p != q { return p > q }
-        }
-        return false
-    }
+    private static let lastBannerVersionKey = "snowtop.updater.lastSystemBannerVersion"
+
     static func alert(_ title: String, _ text: String, ok: String = "OK", cancel: String? = nil) -> Bool {
         NSApp.activate(ignoringOtherApps: true)
-        let a = NSAlert(); a.messageText = title; a.informativeText = text
-        a.addButton(withTitle: ok); if let c = cancel { a.addButton(withTitle: c) }
+        let a = NSAlert()
+        a.messageText = title
+        a.informativeText = text
+        a.alertStyle = .informational
+        a.icon = NSApp.applicationIconImage
+        a.addButton(withTitle: ok)
+        if let c = cancel { a.addButton(withTitle: c) }
+        a.window.level = .statusBar
         return a.runModal() == .alertFirstButtonReturn
     }
+
+    private static func postSystemNotificationIfNeeded(_ info: UpdateReleaseInfo) {
+        guard Bundle.main.bundlePath.hasSuffix(".app"),
+              let bid = Bundle.main.bundleIdentifier, !bid.isEmpty else {
+            return
+        }
+        let defaults = UserDefaults.standard
+        if defaults.string(forKey: lastBannerVersionKey) == info.version {
+            return
+        }
+        defaults.set(info.version, forKey: lastBannerVersionKey)
+
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            guard granted else { return }
+            let content = UNMutableNotificationContent()
+            content.title = "Доступно обновление Snowtop v\(info.version)"
+            content.body = "\(info.notice) Откройте иконку Snowtop в строке меню и нажмите «Обновить»."
+            content.sound = .default
+            let req = UNNotificationRequest(
+                identifier: "snowtop.update.\(info.version)",
+                content: content,
+                trigger: nil
+            )
+            center.add(req, withCompletionHandler: nil)
+        }
+    }
+
     static func check(silent: Bool) {
+        let encodedVer = appVersion.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? appVersion
+        let manifestURL = URL(string: "https://snowtop-chi.vercel.app/api/version?client=\(encodedVer)")!
+        var req = URLRequest(url: manifestURL)
+        req.timeoutInterval = 6
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        req.setValue("Snowtop/\(appVersion)", forHTTPHeaderField: "User-Agent")
+
+        URLSession.shared.dataTask(with: req) { data, resp, _ in
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            if code == 200, let data = data,
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let remoteVer = obj["version"] as? String {
+                DispatchQueue.main.async {
+                    if let info = UpdateManifestParser.parseVercelManifest(data, currentVersion: appVersion) {
+                        handleDiscoveredUpdate(info, silent: silent)
+                    } else if !UpdateManifestParser.isVersionNewer(remoteVer, than: appVersion) {
+                        UpdateStateStore.shared.availableUpdate = nil
+                        if !silent {
+                            _ = alert("Snowtop актуален", "У вас уже установлена свежая сборка (v\(appVersion)).")
+                        }
+                    } else {
+                        checkGitHubFallback(silent: silent)
+                    }
+                }
+            } else {
+                checkGitHubFallback(silent: silent)
+            }
+        }.resume()
+    }
+
+    private static func checkGitHubFallback(silent: Bool) {
         var req = URLRequest(url: URL(string: "https://api.github.com/repos/\(repo)/releases/latest")!)
-        req.setValue("snowtop", forHTTPHeaderField: "User-Agent")
+        req.timeoutInterval = 8
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        req.setValue("Snowtop/\(appVersion)", forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: req) { data, _, _ in
             DispatchQueue.main.async {
-                guard let data = data, let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                guard let data = data,
+                      let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let tag = j["tag_name"] as? String else {
-                    if !silent { _ = alert("Snowtop", "Не удалось проверить обновления.") }
+                    if !silent {
+                        _ = alert("Snowtop", "Не удалось проверить обновления. Проверьте подключение к сети.")
+                    }
                     return
                 }
-                let ver = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
-                guard newer(ver, than: appVersion) else {
-                    if !silent { _ = alert("Snowtop", "У вас установлена актуальная версия (\(appVersion)).") }
-                    return
-                }
-                let assets = j["assets"] as? [[String: Any]] ?? []
-                guard let url = assets.compactMap({ $0["browser_download_url"] as? String }).first(where: { $0.hasSuffix(".zip") }) else { return }
-                if alert("Доступна версия \(ver)", "Установить обновление сейчас? Приложение перезапустится.", ok: "Обновить", cancel: "Позже") {
-                    install(URL(string: url)!)
+                if let info = UpdateManifestParser.parseGitHubRelease(data, currentVersion: appVersion) {
+                    handleDiscoveredUpdate(info, silent: silent)
+                } else if !UpdateManifestParser.isVersionNewer(tag, than: appVersion) {
+                    UpdateStateStore.shared.availableUpdate = nil
+                    if !silent {
+                        _ = alert("Snowtop актуален", "У вас уже установлена свежая сборка (v\(appVersion)).")
+                    }
                 }
             }
         }.resume()
     }
-    static func install(_ url: URL) {
-        URLSession.shared.downloadTask(with: url) { tmp, _, err in
+
+    private static func handleDiscoveredUpdate(_ info: UpdateReleaseInfo, silent: Bool) {
+        UpdateStateStore.shared.availableUpdate = info
+        postSystemNotificationIfNeeded(info)
+
+        let defaults = UserDefaults.standard
+        let shouldShowModal = !silent || UpdateManifestParser.shouldAutoPromptModal(
+            defaults: defaults,
+            version: info.version,
+            isCritical: info.isCritical
+        )
+        guard shouldShowModal else { return }
+
+        UpdateManifestParser.recordModalPrompt(defaults: defaults, version: info.version)
+        let detail = "\(info.notice)\n\nНажмите «Обновить сейчас»: приложение автоматически скачает свежую сборку v\(info.version), заменит старую версию и перезапустится."
+        if alert(info.title, detail, ok: "Обновить сейчас", cancel: "Позже") {
+            installAvailable(info)
+        }
+    }
+
+    static func installAvailable(_ info: UpdateReleaseInfo) {
+        guard !UpdateStateStore.shared.isInstalling else { return }
+        UpdateStateStore.shared.isInstalling = true
+        UpdateStateStore.shared.errorMessage = nil
+
+        var urls: [URL] = [info.downloadURL]
+        if let fb = info.fallbackURL, !urls.contains(fb) { urls.append(fb) }
+        if let cdn = info.cdnURL, !urls.contains(cdn) { urls.append(cdn) }
+        downloadWithFallbacks(urls, index: 0, version: info.version)
+    }
+
+    private static func downloadWithFallbacks(_ urls: [URL], index: Int, version: String) {
+        guard index < urls.count else {
             DispatchQueue.main.async {
-                guard let tmp = tmp else { _ = alert("Snowtop", "Ошибка загрузки: \(err?.localizedDescription ?? "")"); return }
-                let fm = FileManager.default
-                let dir = fm.temporaryDirectory.appendingPathComponent("snowtop-update-\(UUID().uuidString)")
-                try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-                let zip = dir.appendingPathComponent("u.zip"); try? fm.moveItem(at: tmp, to: zip)
-                let script = """
-                set -e
-                cd "\(dir.path)"
-                /usr/bin/ditto -x -k u.zip out
-                NEW="$(ls -d out/*.app | head -1)"
-                /usr/bin/xattr -dr com.apple.quarantine "$NEW" || true
-                while kill -0 \(ProcessInfo.processInfo.processIdentifier) 2>/dev/null; do sleep 0.3; done
-                rm -rf "\(Bundle.main.bundlePath)"
-                /usr/bin/ditto "$NEW" "\(Bundle.main.bundlePath)"
-                /usr/bin/open "\(Bundle.main.bundlePath)"
-                """
-                let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh"); p.arguments = ["-c", script]
-                try? p.run()
-                NSApp.terminate(nil)
+                UpdateStateStore.shared.isInstalling = false
+                _ = alert("Snowtop", "Не удалось скачать архив обновления v\(version). Попробуйте ещё раз чуть позже.")
+            }
+            return
+        }
+        var req = URLRequest(url: urls[index])
+        req.timeoutInterval = 35
+        req.setValue("Snowtop/\(appVersion)", forHTTPHeaderField: "User-Agent")
+
+        URLSession.shared.downloadTask(with: req) { tmp, resp, _ in
+            let status = (resp as? HTTPURLResponse)?.statusCode ?? 200
+            guard let tmp = tmp, (200..<400).contains(status),
+                  let attrs = try? FileManager.default.attributesOfItem(atPath: tmp.path),
+                  let fileSize = attrs[.size] as? Int, fileSize > 50_000 else {
+                downloadWithFallbacks(urls, index: index + 1, version: version)
+                return
+            }
+
+            let fm = FileManager.default
+            let dir = fm.temporaryDirectory.appendingPathComponent("snowtop-update-\(UUID().uuidString)")
+            do {
+                try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+                let zip = dir.appendingPathComponent("u.zip")
+                try fm.moveItem(at: tmp, to: zip)
+                DispatchQueue.main.async {
+                    applyDownloadedZip(zip: zip, dir: dir, version: version)
+                }
+            } catch {
+                downloadWithFallbacks(urls, index: index + 1, version: version)
             }
         }.resume()
+    }
+
+    private static func applyDownloadedZip(zip: URL, dir: URL, version: String) {
+        let fm = FileManager.default
+        let currentPath = Bundle.main.bundlePath
+        let parentDir = (currentPath as NSString).deletingLastPathComponent
+        let targetPath = UpdateManifestParser.resolveInstallTargetPath(
+            currentBundlePath: currentPath,
+            parentWritable: fm.isWritableFile(atPath: parentDir),
+            applicationsWritable: fm.isWritableFile(atPath: "/Applications"),
+            homeDirectory: NSHomeDirectory()
+        )
+        let targetParent = (targetPath as NSString).deletingLastPathComponent
+        try? fm.createDirectory(atPath: targetParent, withIntermediateDirectories: true)
+
+        AnonymousTelemetry.ping(
+            appVersion: version,
+            theme: SnowPreferences.shared.theme,
+            event: "auto_update"
+        )
+
+        let pid = ProcessInfo.processInfo.processIdentifier
+        let removeOldCurrent = (targetPath != currentPath && currentPath.hasSuffix(".app") && !currentPath.contains("/AppTranslocation/") && fm.isWritableFile(atPath: parentDir))
+            ? "rm -rf \"\(currentPath)\" || true"
+            : ":"
+
+        let script = """
+        set -e
+        cd "\(dir.path)"
+        /usr/bin/ditto -x -k "\(zip.path)" out
+        NEW="$(ls -d out/*.app | head -1)"
+        [ -n "$NEW" ]
+        /usr/bin/xattr -dr com.apple.quarantine "$NEW" 2>/dev/null || true
+        while kill -0 \(pid) 2>/dev/null; do sleep 0.25; done
+        rm -rf "\(targetPath)"
+        /usr/bin/ditto "$NEW" "\(targetPath)"
+        /usr/bin/xattr -dr com.apple.quarantine "\(targetPath)" 2>/dev/null || true
+        \(removeOldCurrent)
+        /usr/bin/open "\(targetPath)"
+        rm -rf "\(dir.path)" 2>/dev/null || true
+        """
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", script]
+        do {
+            try p.run()
+            NSApp.terminate(nil)
+        } catch {
+            UpdateStateStore.shared.isInstalling = false
+            _ = alert("Snowtop", "Ошибка установки обновления: \(error.localizedDescription)")
+        }
     }
 }
 
@@ -1712,6 +1867,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var popover: NSPopover!
     let popoverVM = PopoverViewModel()
     var themeCancellable: AnyCancellable?
+    var updateCancellable: AnyCancellable?
     var lastAppliedTheme: WeatherTheme = SnowPreferences.shared.theme
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -1728,10 +1884,23 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.handleThemeChange(newTheme)
             }
 
+        updateCancellable = UpdateStateStore.shared.$availableUpdate
+            .receive(on: RunLoop.main)
+            .sink { [weak self] info in
+                guard let self = self else { return }
+                self.popover?.contentSize = NSSize(width: 356, height: info != nil ? 672 : 598)
+                self.updateStatusBarIcon(for: SnowPreferences.shared.theme)
+            }
+
         AnonymousTelemetry.ping(appVersion: appVersion, theme: SnowPreferences.shared.theme)
         Updater.check(silent: true)
+        Timer.scheduledTimer(withTimeInterval: 14400, repeats: true) { _ in
+            Updater.check(silent: true)
+        }
         Timer.scheduledTimer(withTimeInterval: 86400, repeats: true) { _ in
             AnonymousTelemetry.ping(appVersion: appVersion, theme: SnowPreferences.shared.theme, event: "daily_active")
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
             Updater.check(silent: true)
         }
         let t = Timer(timeInterval: 1.0 / 120, repeats: true) { _ in self.tick() }
@@ -1764,17 +1933,36 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func updateStatusBarIcon(for theme: WeatherTheme) {
         guard let btn = item?.button else { return }
+        let updateInfo = UpdateStateStore.shared.availableUpdate
         let img = NSImage(systemSymbolName: theme.symbolName, accessibilityDescription: "Snowtop")
             ?? NSImage(systemSymbolName: theme.fallbackSymbolName, accessibilityDescription: "Snowtop")
+
         if let img = img {
             let cfg = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
             let sym = img.withSymbolConfiguration(cfg) ?? img
-            sym.isTemplate = true
-            btn.image = sym
-            btn.title = ""
+            if let info = updateInfo {
+                item.length = 28
+                sym.isTemplate = true
+                btn.image = sym
+                btn.imagePosition = .imageLeading
+                let dotAttr: [NSAttributedString.Key: Any] = [
+                    .foregroundColor: NSColor.systemOrange,
+                    .font: NSFont.systemFont(ofSize: 12, weight: .black),
+                    .baselineOffset: 3
+                ]
+                btn.attributedTitle = NSAttributedString(string: "•", attributes: dotAttr)
+                btn.toolTip = "Snowtop: доступно обновление v\(info.version)"
+            } else {
+                item.length = NSStatusItem.squareLength
+                sym.isTemplate = true
+                btn.image = sym
+                btn.title = ""
+                btn.toolTip = "Snowtop v\(appVersion)"
+            }
         } else {
+            item.length = NSStatusItem.squareLength
             btn.image = nil
-            btn.title = "❄"
+            btn.title = updateInfo != nil ? "❄•" : "❄"
         }
     }
 
@@ -1805,6 +1993,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             let prefs = SnowPreferences.shared
             let th = prefs.theme
             let menu = NSMenu()
+            if let info = UpdateStateStore.shared.availableUpdate {
+                let upd = menu.addItem(withTitle: "Обновить Snowtop до v\(info.version)", action: #selector(installUpdateFromMenu), keyEquivalent: "")
+                upd.target = self
+                menu.addItem(.separator())
+            }
             let pauseTitle = prefs.isEnabled ? th.pauseActionTitle : th.resumeActionTitle
             menu.addItem(withTitle: pauseTitle, action: #selector(toggleSnow), keyEquivalent: "").target = self
 
@@ -1833,6 +2026,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(withTitle: th.clearButtonTitle, action: #selector(clear), keyEquivalent: "").target = self
             menu.addItem(withTitle: "Вернуть фигурки на место", action: #selector(resetFigures), keyEquivalent: "").target = self
             menu.addItem(.separator())
+            menu.addItem(withTitle: "Проверить обновления...", action: #selector(checkUpdatesFromMenu), keyEquivalent: "").target = self
             menu.addItem(withTitle: "Выйти из Snowtop", action: #selector(quit), keyEquivalent: "q").target = self
             item.menu = menu
             item.button?.performClick(nil)
@@ -1924,6 +2118,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         settledLeaves.removeAll()
         ripples.removeAll()
         overlays.forEach { $0.1.needsDisplay = true }
+    }
+    @objc func installUpdateFromMenu() {
+        if let info = UpdateStateStore.shared.availableUpdate {
+            Updater.installAvailable(info)
+        } else {
+            Updater.check(silent: false)
+        }
+    }
+    @objc func checkUpdatesFromMenu() {
+        Updater.check(silent: false)
     }
     @objc func quit() { NSApp.terminate(nil) }
 }

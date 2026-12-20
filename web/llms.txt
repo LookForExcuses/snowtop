@@ -1,4 +1,4 @@
-# Snowtop (v1.2.1)
+# Snowtop (v1.2.2)
 > Native macOS menu bar app by Oleg Gaponov (@LookForExcuses): live winter snow, rain puddles, autumn maple leaves, and desert sand dunes on top edges of open macOS windows and the Dock capsule.
 
 - [Website & Live Simulator](https://snowtop-chi.vercel.app): interactive 4-season macOS demo, Cinetic film, and direct .zip download

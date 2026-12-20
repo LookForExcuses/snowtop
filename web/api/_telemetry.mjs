@@ -1,10 +1,14 @@
 import { list, put } from '@vercel/blob';
 import { geolocation } from '@vercel/functions';
 
-export const LATEST_VERSION = '1.2.1';
+export const LATEST_VERSION = '1.2.2';
+export const CRITICAL_BELOW_VERSION = '1.2.0';
 export const GITHUB_REPO = 'LookForExcuses/snowtop';
 export const GITHUB_LATEST_ZIP = `https://github.com/${GITHUB_REPO}/releases/latest/download/Snowtop-${LATEST_VERSION}.zip`;
 export const CDN_FALLBACK_ZIP = `https://snowtop-chi.vercel.app/downloads/Snowtop-${LATEST_VERSION}.zip`;
+export const UPDATE_TITLE = `Доступна актуальная сборка Snowtop v${LATEST_VERSION}`;
+export const UPDATE_NOTICE =
+  'Исправлена привязка к окнам и челке MacBook, добавлены 4 времени года, обтекание панели Dock и список исключений для приложений.';
 
 export function cleanTag(raw, fallback = 'unknown', maxLen = 28) {
   if (typeof raw !== 'string') return fallback;

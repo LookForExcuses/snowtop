@@ -229,11 +229,16 @@ private func themeAccentColor(_ theme: WeatherTheme) -> Color {
 struct SnowtopPopoverView: View {
     @ObservedObject var prefs = SnowPreferences.shared
     @ObservedObject var exclusions = ExclusionStore.shared
+    @ObservedObject var updateStore = UpdateStateStore.shared
     @ObservedObject var vm: PopoverViewModel
 
     var body: some View {
         VStack(spacing: 0) {
             headerBar
+            if let info = updateStore.availableUpdate {
+                Divider()
+                updateNotificationBanner(info)
+            }
             Divider()
             Picker("Раздел", selection: $vm.tab) {
                 ForEach(PopoverTab.allCases) { t in
@@ -261,7 +266,45 @@ struct SnowtopPopoverView: View {
             Divider()
             footerBar
         }
-        .frame(width: 356, height: 598)
+        .frame(width: 356, height: updateStore.availableUpdate != nil ? 672 : 598)
+    }
+
+    private func updateNotificationBanner(_ info: UpdateReleaseInfo) -> some View {
+        HStack(alignment: .top, spacing: 9) {
+            Image(systemName: "arrow.down.circle.fill")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(.orange)
+                .padding(.top, 1)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Обновите сборку до v\(info.version)")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(.primary)
+                Text(info.notice)
+                    .font(.system(size: 10.5))
+                    .foregroundColor(.secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 4)
+
+            if updateStore.isInstalling {
+                ProgressView()
+                    .controlSize(.small)
+                    .padding(.top, 4)
+            } else {
+                Button("Обновить") {
+                    Updater.installAvailable(info)
+                }
+                .controlSize(.small)
+                .buttonStyle(.borderedProminent)
+                .tint(.orange)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color.orange.opacity(0.12))
     }
 
     private var headerBar: some View {
@@ -687,12 +730,23 @@ struct SnowtopPopoverView: View {
 
     private var footerBar: some View {
         HStack {
-            Button("Обновления") {
-                vm.onHidePopover?()
-                Updater.check(silent: false)
+            if let info = updateStore.availableUpdate {
+                Button(updateStore.isInstalling ? "Обновление..." : "Обновить до v\(info.version)") {
+                    if !updateStore.isInstalling {
+                        Updater.installAvailable(info)
+                    }
+                }
+                .buttonStyle(.link)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundColor(.orange)
+            } else {
+                Button("Обновления") {
+                    vm.onHidePopover?()
+                    Updater.check(silent: false)
+                }
+                .buttonStyle(.link)
+                .font(.system(size: 11.5))
             }
-            .buttonStyle(.link)
-            .font(.system(size: 11.5))
 
             Spacer()
 

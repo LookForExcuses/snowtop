@@ -150,6 +150,76 @@ struct TestRunner {
         let telPayload2 = AnonymousTelemetry.makePayload(defaults: defaults, appVersion: "1.2.1", theme: .desert)
         expect(telPayload2["installId"] == telPayload1["installId"] && telPayload2["event"] == "app_launch", "Subsequent launch reuses stable installId and sends app_launch")
 
+        // 9. Auto-updater manifest parser, version comparator & AppTranslocation target resolver
+        expect(UpdateManifestParser.isVersionNewer("v1.2.2", than: "1.2.1"), "v1.2.2 is newer than 1.2.1")
+        expect(UpdateManifestParser.isVersionNewer("1.2.2", than: "0.4.2"), "1.2.2 is newer than early 0.4.2 build")
+        expect(!UpdateManifestParser.isVersionNewer("1.2.2", than: "1.2.2"), "Same version is not newer")
+        expect(!UpdateManifestParser.isVersionNewer("1.1.0", than: "1.2.2"), "Older version is not newer")
+
+        let vercelJSON = """
+        {
+          "version": "1.2.2",
+          "tag": "v1.2.2",
+          "criticalBelow": "1.2.0",
+          "downloadUrl": "https://snowtop-chi.vercel.app/api/download?src=updater",
+          "fallbackUrl": "https://github.com/LookForExcuses/snowtop/releases/latest/download/Snowtop-1.2.2.zip",
+          "cdnUrl": "https://snowtop-chi.vercel.app/downloads/Snowtop-1.2.2.zip",
+          "title": "Доступна актуальная сборка Snowtop v1.2.2",
+          "notice": "Исправлена привязка к окнам и челке MacBook."
+        }
+        """.data(using: .utf8)!
+        let parsedCrit = UpdateManifestParser.parseVercelManifest(vercelJSON, currentVersion: "0.5.0")
+        expect(parsedCrit != nil && parsedCrit?.version == "1.2.2" && parsedCrit?.isCritical == true, "Early 0.5.0 build parses 1.2.2 manifest as critical update")
+        let parsedMinor = UpdateManifestParser.parseVercelManifest(vercelJSON, currentVersion: "1.2.1")
+        expect(parsedMinor != nil && parsedMinor?.isCritical == false, "1.2.1 build parses 1.2.2 manifest as normal update")
+        expect(UpdateManifestParser.parseVercelManifest(vercelJSON, currentVersion: "1.2.2") == nil, "Up-to-date 1.2.2 build returns nil update")
+
+        let ghJSON = """
+        {
+          "tag_name": "v1.2.2",
+          "body": "## Что нового\\nИсправлена работа поверх всех окон и добавлено автоуведомление.",
+          "assets": [
+            { "browser_download_url": "https://github.com/LookForExcuses/snowtop/releases/download/v1.2.2/Snowtop-1.2.2.zip" }
+          ]
+        }
+        """.data(using: .utf8)!
+        let parsedGH = UpdateManifestParser.parseGitHubRelease(ghJSON, currentVersion: "1.0.0")
+        expect(parsedGH != nil && parsedGH?.version == "1.2.2" && parsedGH?.isCritical == true, "GitHub release fallback parses tag, zip URL and critical flag")
+
+        let translocated = "/private/var/folders/xx/yy/T/AppTranslocation/ABC/d/Snowtop.app"
+        expect(
+            UpdateManifestParser.resolveInstallTargetPath(
+                currentBundlePath: translocated,
+                parentWritable: false,
+                applicationsWritable: true,
+                homeDirectory: "/Users/test"
+            ) == "/Applications/Snowtop.app",
+            "AppTranslocation build upgrades cleanly into /Applications/Snowtop.app"
+        )
+        expect(
+            UpdateManifestParser.resolveInstallTargetPath(
+                currentBundlePath: translocated,
+                parentWritable: false,
+                applicationsWritable: false,
+                homeDirectory: "/Users/test"
+            ) == "/Users/test/Applications/Snowtop.app",
+            "Non-admin AppTranslocation build falls back to ~/Applications/Snowtop.app"
+        )
+        expect(
+            UpdateManifestParser.resolveInstallTargetPath(
+                currentBundlePath: "/Applications/Snowtop.app",
+                parentWritable: true,
+                applicationsWritable: true,
+                homeDirectory: "/Users/test"
+            ) == "/Applications/Snowtop.app",
+            "Installed /Applications/Snowtop.app updates in place"
+        )
+
+        expect(UpdateManifestParser.shouldAutoPromptModal(defaults: defaults, version: "1.2.2", isCritical: true, now: 1000), "First prompt for 1.2.2 allowed")
+        UpdateManifestParser.recordModalPrompt(defaults: defaults, version: "1.2.2", now: 1000)
+        expect(!UpdateManifestParser.shouldAutoPromptModal(defaults: defaults, version: "1.2.2", isCritical: true, now: 2000), "Cooldown suppresses duplicate modal right away")
+        expect(UpdateManifestParser.shouldAutoPromptModal(defaults: defaults, version: "1.2.2", isCritical: true, now: 1000 + 4 * 3600 + 5), "Critical update re-prompts after 4 hours")
+
         print("ALL TESTS PASSED")
     }
 }

@@ -618,3 +618,171 @@ public enum AnonymousTelemetry {
         URLSession.shared.dataTask(with: req) { _, _, _ in }.resume()
     }
 }
+
+// MARK: - Auto-Update Manifest, Version Comparison & Safe Target Resolution
+
+public struct UpdateReleaseInfo: Equatable {
+    public let version: String
+    public let downloadURL: URL
+    public let fallbackURL: URL?
+    public let cdnURL: URL?
+    public let title: String
+    public let notice: String
+    public let isCritical: Bool
+
+    public init(
+        version: String,
+        downloadURL: URL,
+        fallbackURL: URL? = nil,
+        cdnURL: URL? = nil,
+        title: String,
+        notice: String,
+        isCritical: Bool = false
+    ) {
+        self.version = version
+        self.downloadURL = downloadURL
+        self.fallbackURL = fallbackURL
+        self.cdnURL = cdnURL
+        self.title = title
+        self.notice = notice
+        self.isCritical = isCritical
+    }
+}
+
+public enum UpdateManifestParser {
+    private static let lastPromptVersionKey = "snowtop.updater.lastPromptVersion"
+    private static let lastPromptTimestampKey = "snowtop.updater.lastPromptAt"
+
+    public static func cleanVersion(_ raw: String) -> String {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.hasPrefix("v") || s.hasPrefix("V") {
+            s.removeFirst()
+        }
+        if let dash = s.firstIndex(of: "-") {
+            s = String(s[..<dash])
+        }
+        return s
+    }
+
+    public static func isVersionNewer(_ candidate: String, than current: String) -> Bool {
+        let a = cleanVersion(candidate).split(separator: ".").map { Int($0) ?? 0 }
+        let b = cleanVersion(current).split(separator: ".").map { Int($0) ?? 0 }
+        let count = max(a.count, b.count)
+        for i in 0..<count {
+            let x = i < a.count ? a[i] : 0
+            let y = i < b.count ? b[i] : 0
+            if x != y { return x > y }
+        }
+        return false
+    }
+
+    public static func parseVercelManifest(_ data: Data, currentVersion: String) -> UpdateReleaseInfo? {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rawVer = obj["version"] as? String else {
+            return nil
+        }
+        let ver = cleanVersion(rawVer)
+        guard !ver.isEmpty, isVersionNewer(ver, than: currentVersion) else { return nil }
+        guard let dlStr = obj["downloadUrl"] as? String, let dlURL = URL(string: dlStr) else { return nil }
+
+        let fallbackURL = (obj["fallbackUrl"] as? String).flatMap(URL.init(string:))
+        let cdnURL = (obj["cdnUrl"] as? String).flatMap(URL.init(string:))
+        let critBelow = (obj["criticalBelow"] as? String) ?? "1.2.0"
+        let isCrit = isVersionNewer(critBelow, than: currentVersion)
+        let title = (obj["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let notice = (obj["notice"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        return UpdateReleaseInfo(
+            version: ver,
+            downloadURL: dlURL,
+            fallbackURL: fallbackURL,
+            cdnURL: cdnURL,
+            title: (title?.isEmpty == false) ? title! : "Доступна новая сборка Snowtop v\(ver)",
+            notice: (notice?.isEmpty == false) ? notice! : "Рекомендуем обновить приложение до актуальной сборки.",
+            isCritical: isCrit
+        )
+    }
+
+    public static func parseGitHubRelease(_ data: Data, currentVersion: String) -> UpdateReleaseInfo? {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let tag = obj["tag_name"] as? String else {
+            return nil
+        }
+        let ver = cleanVersion(tag)
+        guard !ver.isEmpty, isVersionNewer(ver, than: currentVersion) else { return nil }
+        let assets = obj["assets"] as? [[String: Any]] ?? []
+        guard let zipStr = assets.compactMap({ $0["browser_download_url"] as? String }).first(where: { $0.hasSuffix(".zip") }),
+              let zipURL = URL(string: zipStr) else {
+            return nil
+        }
+
+        let body = (obj["body"] as? String) ?? ""
+        let cleanLine = body
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "#", with: "").trimmingCharacters(in: .whitespaces) }
+            .first(where: { !$0.isEmpty && !$0.hasPrefix("http") })
+
+        return UpdateReleaseInfo(
+            version: ver,
+            downloadURL: zipURL,
+            fallbackURL: nil,
+            cdnURL: URL(string: "https://snowtop-chi.vercel.app/downloads/Snowtop-\(ver).zip"),
+            title: "Доступна новая сборка Snowtop v\(ver)",
+            notice: cleanLine ?? "Исправлена стабильность работы поверх всех окон macOS. Обновление установится автоматически.",
+            isCritical: isVersionNewer("1.2.0", than: currentVersion)
+        )
+    }
+
+    public static func resolveInstallTargetPath(
+        currentBundlePath: String,
+        parentWritable: Bool,
+        applicationsWritable: Bool,
+        homeDirectory: String
+    ) -> String {
+        let isTranslocated = currentBundlePath.contains("/AppTranslocation/")
+        let isMountedVolume = currentBundlePath.hasPrefix("/Volumes/")
+        let isAppBundle = currentBundlePath.hasSuffix(".app")
+
+        if !isTranslocated && !isMountedVolume && isAppBundle && parentWritable {
+            return currentBundlePath
+        }
+        if applicationsWritable {
+            return "/Applications/Snowtop.app"
+        }
+        let cleanHome = homeDirectory.hasSuffix("/") ? String(homeDirectory.dropLast()) : homeDirectory
+        return "\(cleanHome)/Applications/Snowtop.app"
+    }
+
+    public static func shouldAutoPromptModal(
+        defaults: UserDefaults,
+        version: String,
+        isCritical: Bool,
+        now: TimeInterval = Date().timeIntervalSince1970
+    ) -> Bool {
+        let lastVer = defaults.string(forKey: lastPromptVersionKey) ?? ""
+        let lastAt = defaults.double(forKey: lastPromptTimestampKey)
+        if lastVer != version || lastAt <= 0 {
+            return true
+        }
+        let cooldown: TimeInterval = isCritical ? (4 * 3600) : (12 * 3600)
+        return (now - lastAt) >= cooldown
+    }
+
+    public static func recordModalPrompt(
+        defaults: UserDefaults,
+        version: String,
+        now: TimeInterval = Date().timeIntervalSince1970
+    ) {
+        defaults.set(version, forKey: lastPromptVersionKey)
+        defaults.set(now, forKey: lastPromptTimestampKey)
+    }
+}
+
+public final class UpdateStateStore: ObservableObject {
+    public static let shared = UpdateStateStore()
+    @Published public var availableUpdate: UpdateReleaseInfo? = nil
+    @Published public var isInstalling: Bool = false
+    @Published public var errorMessage: String? = nil
+
+    public init() {}
+}
