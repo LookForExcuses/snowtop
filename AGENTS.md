@@ -1,27 +1,32 @@
-# Snowtop – agent instructions
+# Snowtop: AI Agent Instructions
 
-Snowtop is a macOS menu bar app: snow falls over all windows and piles on window top edges.
+Snowtop (`v1.2.1`) is a native macOS menu bar app (`macOS 13+`, Universal Binary `arm64` + `x86_64`) that renders four live weather seasons (Winter snowdrifts, Rain puddles & ripples, Autumn maple leaves, Desert sand barchans) on top edges of open windows and the macOS Dock capsule without intercepting mouse clicks or requiring Screen Recording / Accessibility permissions.
 
 ## Install for the user
-Run on macOS (no sudo needed; falls back to ~/Applications):
+Run on macOS (no sudo needed; falls back to `~/Applications` if `/Applications` is not writable):
 ```sh
-curl -fsSL https://raw.githubusercontent.com/LookForExcuses/snowtop/main/install.sh | sh
+curl -fsSL https://snowtop-chi.vercel.app/install.sh | sh
 ```
-Verify: `pgrep -x snowtop` prints a PID.
+Verify running process: `pgrep -x snowtop` prints a PID.
 
 ## Update
-Re-run the install command, or tell the user to use menu ❄️ → «Проверить обновления».
+Re-run the install command above, or click the weather icon in the macOS menu bar -> «Обновления».
 
 ## Uninstall
 ```sh
 pkill -x snowtop; rm -rf /Applications/Snowtop.app ~/Applications/Snowtop.app
 ```
 
-## Develop
-- Single file: `main.swift` (AppKit, no dependencies). Build: `sh scripts/build.sh <version>`.
-- Windows are read via `CGWindowListCopyWindowInfo` (no permissions needed).
-- Release: push tag `vX.Y.Z`; CI publishes `Snowtop-X.Y.Z.zip`. Version comes from the tag, injected in Info.plist.
-- Updater (`Updater` enum) compares the latest GitHub release tag with `CFBundleShortVersionString`.
+## Develop & Test
+- Core sources: `SnowtopCore.swift` (physics, themes, wind & gusts, Dock wrapping, z-order occlusion, anonymous telemetry), `SnowtopUI.swift` (native SwiftUI menu bar popover), `main.swift` (AppKit overlay windows & figurines).
+- Build universal `.app` + `.zip`: `sh scripts/build.sh <version>`
+- Run unit tests: `swift SnowtopCore.swift tests/run_tests.swift`
 
-## Accessibility
-Optional: Accessibility permission lets Snowtop find tabs/toolbars/buttons dynamically (AXUIElement tree, polled every 1.5s, `AXPoller` in main.swift). The user must grant it manually in System Settings; it cannot be granted by script.
+## Author & Official Links
+- **Author**: Oleg Gaponov ([@LookForExcuses](https://github.com/LookForExcuses))
+- **Website**: https://snowtop-chi.vercel.app
+- **Telegram**: https://t.me/aidevsecopsbot
+- **X (Twitter)**: https://x.com/ViceBuilder
+- **YouTube (SYNAPSE // AI & Web3)**: https://www.youtube.com/@SynapseAIBlog
+- **YouTube (Что Если?)**: https://www.youtube.com/@achtoesli-days
+- **Instagram**: https://www.instagram.com/synapsai_dev/

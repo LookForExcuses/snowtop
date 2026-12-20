@@ -61,26 +61,26 @@
     <rect x="36" y="25" width="6" height="4.5" rx="1.2" transform="rotate(-14 39 27)" fill="#3898FF"/>
 
     <!-- Release Pill -->
-    <rect x="76" y="15" width="274" height="28" rx="14" fill="#111722" stroke="#243044" stroke-width="1"/>
+    <rect x="76" y="15" width="320" height="28" rx="14" fill="#111722" stroke="#243044" stroke-width="1"/>
     <circle cx="92" cy="29" r="3.5" fill="#56C2FF"/>
-    <text x="104" y="33.5" fill="#B8C7DC" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', sans-serif" font-size="12.5" font-weight="600" letter-spacing="0.2">v1.1.0 · macOS 13+ · Universal Binary</text>
+    <text x="104" y="33.5" fill="#B8C7DC" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', sans-serif" font-size="12.5" font-weight="600" letter-spacing="0.2">v1.2.1 · 4 Seasons · by @LookForExcuses</text>
 
     <!-- Title -->
     <text x="0" y="128" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', sans-serif" font-size="52" font-weight="700" letter-spacing="-1.4">Snowtop</text>
 
     <!-- Subtitle -->
     <text x="0" y="168" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', sans-serif" font-size="18.5" font-weight="400">
-      <tspan x="0" dy="0">Live snowfall that settles onto every macOS window</tspan>
-      <tspan x="0" dy="27">roof and the Dock capsule. Zero permissions required.</tspan>
+      <tspan x="0" dy="0">Snow, rain puddles, autumn leaves &amp; desert dunes on</tspan>
+      <tspan x="0" dy="27">every macOS window roof and Dock. Zero permissions.</tspan>
     </text>
 
     <!-- Feature Chips -->
     <g transform="translate(0, 218)" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="12" fill="#CBD5E1">
       <rect x="0" y="0" width="138" height="28" rx="8" fill="#11151E" stroke="#232B3A"/>
-      <text x="14" y="18">Click-through</text>
+      <text x="14" y="18">4 Seasons + Wind</text>
 
       <rect x="148" y="0" width="164" height="28" rx="8" fill="#11151E" stroke="#232B3A"/>
-      <text x="162" y="18">Shovel &amp; Snowman</text>
+      <text x="162" y="18">Click-through UI</text>
 
       <rect x="322" y="0" width="144" height="28" rx="8" fill="#11151E" stroke="#232B3A"/>
       <text x="336" y="18">Agent-friendly</text>
