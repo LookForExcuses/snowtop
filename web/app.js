@@ -71,70 +71,52 @@
     });
   }
 
-  // 3. CLI Install Modal
-  const cliModal = document.getElementById('cli-modal');
-  const openModal1 = document.getElementById('open-cli-modal');
-  const openModal2 = document.getElementById('open-cli-modal-2');
-  const closeModalBtn = document.getElementById('close-cli-modal');
-  const cliInput = document.getElementById('cli-command-input');
-  const modalCopyBtn = document.getElementById('modal-copy-btn');
-  const modalCopyLabel = document.getElementById('modal-copy-label');
-  let lastModalTrigger = null;
+  // 3. Inline One-Click CLI Copy Bars (modeled on cmdk InstallButton)
+  const installCmd = 'curl -fsSL https://snowtop-chi.vercel.app/install.sh | sh';
+  let motionPaused = reducedMotion;
 
-  if (
-    cliInput &&
-    window.location.protocol.startsWith('http') &&
-    !window.location.hostname.includes('127.0.0.1') &&
-    !window.location.hostname.includes('localhost')
-  ) {
-    cliInput.value = `curl -fsSL ${window.location.origin}/install.sh | sh`;
-  }
-
-  function openCliModal(trigger) {
-    if (!cliModal) return;
-    lastModalTrigger = trigger || document.activeElement;
-    cliModal.hidden = false;
-    if (modalCopyBtn) modalCopyBtn.focus();
-  }
-
-  function closeCliModal() {
-    if (!cliModal || cliModal.hidden) return;
-    cliModal.hidden = true;
-    if (lastModalTrigger && typeof lastModalTrigger.focus === 'function') {
-      lastModalTrigger.focus();
-    }
-  }
-
-  if (openModal1) openModal1.addEventListener('click', () => openCliModal(openModal1));
-  if (openModal2) openModal2.addEventListener('click', () => openCliModal(openModal2));
-  if (closeModalBtn) closeModalBtn.addEventListener('click', closeCliModal);
-  if (cliModal) {
-    cliModal.addEventListener('click', (e) => {
-      if (e.target === cliModal) closeCliModal();
-    });
-  }
-
-  if (modalCopyBtn && cliInput && modalCopyLabel) {
-    modalCopyBtn.addEventListener('click', async () => {
-      const cmd = cliInput.value;
+  function wireCopyBar(btnId, statusId) {
+    const btn = document.getElementById(btnId);
+    const statusEl = document.getElementById(statusId);
+    if (!btn || !statusEl) return;
+    let timer = null;
+    btn.addEventListener('click', async () => {
       try {
-        await navigator.clipboard.writeText(cmd);
+        await navigator.clipboard.writeText(installCmd);
       } catch (_) {
-        cliInput.select();
+        const ta = document.createElement('textarea');
+        ta.value = installCmd;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
         document.execCommand('copy');
+        document.body.removeChild(ta);
       }
-      modalCopyLabel.textContent = 'Скопировано';
-      trackEvent('copy_terminal_install', {});
-      setTimeout(() => {
-        modalCopyLabel.textContent = 'Копировать';
+      btn.classList.add('is-copied');
+      statusEl.textContent = 'Скопировано';
+      trackEvent('copy_terminal_install', { source: btnId });
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        btn.classList.remove('is-copied');
+        statusEl.textContent = 'Копировать';
       }, 2000);
     });
   }
 
+  wireCopyBar('hero-copy-cli', 'hero-copy-status');
+  wireCopyBar('setup-copy-cli', 'setup-copy-status');
+
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      if (cliModal && !cliModal.hidden) {
-        closeCliModal();
+      const pop = document.getElementById('sim-live-popover');
+      const trig = document.getElementById('sim-popover-trigger');
+      if (pop && !pop.hidden) {
+        pop.hidden = true;
+        if (trig) {
+          trig.setAttribute('aria-expanded', 'false');
+          trig.focus();
+        }
       } else if (mobileDrawer && !mobileDrawer.hidden) {
         setDrawer(false);
         if (mobileBtn) mobileBtn.focus();
@@ -142,11 +124,12 @@
     }
   });
 
-  // 4. Cinetic Film Showcase Controls (#cinetic-video)
+  // 4. Cinetic Film Showcase Controls & Timecode Chapters (#cinetic-video)
   const filmVideo = document.getElementById('cinetic-video');
   const filmSoundBtn = document.getElementById('film-sound-btn');
   const filmSoundLabel = document.getElementById('film-sound-label');
   const filmReplayBtn = document.getElementById('film-replay-btn');
+  const chapterBtns = Array.from(document.querySelectorAll('.chapter-btn[data-film-seek]'));
 
   if (filmVideo) {
     if (reducedMotion) {
@@ -176,6 +159,23 @@
         trackEvent('film_replay', {});
       });
     }
+    chapterBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sec = Number(btn.getAttribute('data-film-seek') || '0');
+        filmVideo.currentTime = sec;
+        filmVideo.play().catch(() => {});
+        chapterBtns.forEach((b) => b.classList.toggle('is-current', b === btn));
+        trackEvent('film_chapter_seek', { second: sec });
+      });
+    });
+    filmVideo.addEventListener('timeupdate', () => {
+      const t = filmVideo.currentTime || 0;
+      let activeIdx = 0;
+      chapterBtns.forEach((b, idx) => {
+        if (t >= Number(b.getAttribute('data-film-seek') || '0')) activeIdx = idx;
+      });
+      chapterBtns.forEach((b, idx) => b.classList.toggle('is-current', idx === activeIdx));
+    });
     filmVideo.addEventListener('volumechange', syncFilmSoundUI);
   }
 
@@ -422,8 +422,11 @@
   const livePopover = document.getElementById('sim-live-popover');
   const activeAppNameEl = document.getElementById('sim-active-app-name');
   const modeCaption = document.getElementById('sim-mode-caption');
-  const sceneBtns = Array.from(document.querySelectorAll('.mode-dock-btn[data-scene]'));
-  const seasonDockBtns = Array.from(document.querySelectorAll('.mode-dock-btn[data-season-tab]'));
+  const sceneBtns = Array.from(document.querySelectorAll('[data-scene]'));
+  const seasonDockBtns = Array.from(document.querySelectorAll('[data-season-tab]'));
+  const ledgerRows = Array.from(document.querySelectorAll('.ledger-row[data-ledger-season]'));
+  const pauseBtn = document.getElementById('sim-pause-btn');
+  const pauseLabel = document.getElementById('sim-pause-label');
   const popoverSeasonBtns = Array.from(document.querySelectorAll('.sp-season-btn[data-theme-pick]'));
   const dirBtns = Array.from(document.querySelectorAll('.sp-dir-btn[data-dir]'));
   const spSegBtns = Array.from(document.querySelectorAll('.sp-seg-btn[data-sp-tab]'));
@@ -850,6 +853,10 @@
         btn.classList.toggle('is-active', on);
         btn.setAttribute('aria-pressed', String(on));
       });
+      ledgerRows.forEach((row) => {
+        const on = row.getAttribute('data-ledger-season') === state.theme;
+        row.classList.toggle('is-current', on);
+      });
       popoverSeasonBtns.forEach((btn) => {
         const on = btn.getAttribute('data-theme-pick') === state.theme;
         btn.classList.toggle('is-selected', on);
@@ -961,6 +968,32 @@
         const th = btn.getAttribute('data-season-tab');
         if (th) setSeason(th);
       });
+    });
+
+    ledgerRows.forEach((row) => {
+      row.addEventListener('click', () => {
+        const th = row.getAttribute('data-ledger-season');
+        if (th) {
+          setSeason(th);
+          const stageEl = document.getElementById('simulator');
+          if (stageEl) {
+            const box = stageEl.getBoundingClientRect();
+            if (box.top < -80 || box.bottom > window.innerHeight + 120) {
+              stageEl.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'center' });
+            }
+          }
+        }
+      });
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if (e.key === '1') setSeason('snow');
+      else if (e.key === '2') setSeason('rain');
+      else if (e.key === '3') setSeason('autumn');
+      else if (e.key === '4') setSeason('desert');
     });
 
     popoverSeasonBtns.forEach((btn) => {
@@ -2185,12 +2218,32 @@
     syncSeasonLabels();
     renderSim();
 
+    function syncPauseBtn() {
+      if (!pauseBtn || !pauseLabel) return;
+      pauseBtn.setAttribute('aria-pressed', String(motionPaused));
+      pauseLabel.textContent = motionPaused ? 'Пуск' : 'Пауза';
+      pauseBtn.setAttribute(
+        'aria-label',
+        motionPaused ? 'Возобновить анимацию погоды' : 'Поставить анимацию погоды на паузу'
+      );
+    }
+
+    if (pauseBtn) {
+      syncPauseBtn();
+      pauseBtn.addEventListener('click', () => {
+        motionPaused = !motionPaused;
+        syncPauseBtn();
+      });
+    }
+
     function simLoop() {
-      stepSim();
-      renderSim();
+      if (!motionPaused) {
+        stepSim();
+        renderSim();
+      }
       requestAnimationFrame(simLoop);
     }
-    if (!reducedMotion) requestAnimationFrame(simLoop);
+    requestAnimationFrame(simLoop);
   }
 
   // 7. Brand-New 60fps Animated Product Onboarding Stage (#setup-stage-canvas)
@@ -2613,9 +2666,11 @@
 
   drawSetupStage();
   function setupLoop() {
-    setupTick += 1;
-    drawSetupStage();
+    if (!motionPaused) {
+      setupTick += 1;
+      drawSetupStage();
+    }
     requestAnimationFrame(setupLoop);
   }
-  if (!reducedMotion) requestAnimationFrame(setupLoop);
+  requestAnimationFrame(setupLoop);
 })();
