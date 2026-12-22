@@ -1,8 +1,9 @@
 #!/bin/sh
-# Installs the latest Snowtop release into /Applications (or ~/Applications) and launches it.
+# Installs the latest Snowtop universal macOS build into /Applications (or ~/Applications) and launches it.
 set -e
-GH_ZIP="https://github.com/LookForExcuses/snowtop/releases/latest/download/Snowtop-1.2.1.zip"
-CDN_URL="https://snowtop-chi.vercel.app/downloads/Snowtop-1.2.1.zip"
+VER="1.2.2"
+GH_ZIP="https://github.com/LookForExcuses/snowtop/releases/latest/download/Snowtop-${VER}.zip"
+CDN_URL="https://snowtop-chi.vercel.app/downloads/Snowtop-${VER}.zip"
 REPO="LookForExcuses/snowtop"
 TELEMETRY_URL="https://snowtop-chi.vercel.app/api/telemetry"
 
@@ -28,6 +29,6 @@ ARCH="$(uname -m 2>/dev/null || echo unknown)"
 OSVER="$(sw_vers -productVersion 2>/dev/null || echo unknown)"
 curl -fsSL -m 3 -X POST "$TELEMETRY_URL" \
   -H "Content-Type: application/json" \
-  -d "{\"event\":\"install_complete\",\"arch\":\"$ARCH\",\"osVersion\":\"$OSVER\",\"appVersion\":\"1.2.1\"}" >/dev/null 2>&1 || true
+  -d "{\"event\":\"install_complete\",\"arch\":\"$ARCH\",\"osVersion\":\"$OSVER\",\"appVersion\":\"${VER}\"}" >/dev/null 2>&1 || true
 
-echo "Snowtop 1.2.1 installed to $DEST/Snowtop.app. Click the weather icon in your menu bar to customize."
+echo "Snowtop ${VER} installed to $DEST/Snowtop.app. Click the weather icon in your menu bar to customize."

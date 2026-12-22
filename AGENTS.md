@@ -5,7 +5,7 @@ Snowtop (`v1.2.2`) is a native macOS menu bar app (`macOS 13+`, Universal Binary
 ## Install for the user
 Run on macOS (no sudo needed; falls back to `~/Applications` if `/Applications` is not writable):
 ```sh
-curl -fsSL https://snowtop-chi.vercel.app/install.sh | sh
+curl -fsSL https://snowtop-chi.vercel.app/install.sh | bash
 ```
 Verify running process: `pgrep -x snowtop` prints a PID.
 

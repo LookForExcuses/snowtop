@@ -1,5 +1,46 @@
 [
   {
+    "tag_name": "v1.2.2",
+    "name": "v1.2.2",
+    "published_at": "2026-12-22T12:55:00Z",
+    "sha256": "8f0017e0b578e15fce5384c0df6fa3f62837ce0bde6d005ee8593b873bdb2dc4",
+    "body": "Исправлен пропуск кликов мыши в оверлеях фигурок и снега на macOS Sequoia и Tahoe (ignoresMouseEvents = true по умолчанию), добавлен автоперенос в /Applications из временных папок, автозапуск через SMAppService, системное меню с Cmd+Q и инструкция первого запуска без нотаризации.",
+    "html_url": "https://github.com/LookForExcuses/snowtop/releases/tag/v1.2.2",
+    "assets": [
+      {
+        "name": "Snowtop-1.2.2.zip",
+        "sha256": "8f0017e0b578e15fce5384c0df6fa3f62837ce0bde6d005ee8593b873bdb2dc4",
+        "browser_download_url": "/downloads/Snowtop-1.2.2.zip"
+      }
+    ]
+  },
+  {
+    "tag_name": "v1.2.1",
+    "name": "v1.2.1",
+    "published_at": "2026-12-20T11:40:00Z",
+    "body": "Добавлена анонимная статистика установок и активных версий macOS, а также проверка новых сборок.",
+    "html_url": "https://github.com/LookForExcuses/snowtop/releases/tag/v1.2.1",
+    "assets": [
+      {
+        "name": "Snowtop-1.2.1.zip",
+        "browser_download_url": "/downloads/Snowtop-1.2.1.zip"
+      }
+    ]
+  },
+  {
+    "tag_name": "v1.2.0",
+    "name": "v1.2.0",
+    "published_at": "2026-12-20T09:37:00Z",
+    "body": "Четыре погодных сезона (Зима, Дождь, Осень, Пустыня), настройка угла наклона ветра и живых порывов, сезонные интерактивные фигурки.",
+    "html_url": "https://github.com/LookForExcuses/snowtop/releases/tag/v1.2.0",
+    "assets": [
+      {
+        "name": "Snowtop-1.2.0.zip",
+        "browser_download_url": "/downloads/Snowtop-1.2.0.zip"
+      }
+    ]
+  },
+  {
     "tag_name": "v1.1.0",
     "name": "v1.1.0",
     "published_at": "2026-12-16T11:32:00Z",

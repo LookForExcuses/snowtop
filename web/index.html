@@ -48,7 +48,7 @@
           <span id="theme-label">День</span>
         </button>
 
-        <a class="keycap-cta nav-cta" href="/api/download?src=navbar">
+        <a class="keycap-cta nav-cta" href="/api/download?src=navbar" data-download-zip="navbar">
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
             <path fill="currentColor" d="M11.6 8.5c0-1.6 1.3-2.4 1.4-2.5-.8-1.1-2-1.3-2.4-1.3-1-.1-2 .6-2.5.6s-1.3-.6-2.2-.6c-1.1 0-2.2.7-2.8 1.7-1.2 2.1-.3 5.2.8 6.8.6.8 1.2 1.7 2.1 1.7.8 0 1.2-.5 2.2-.5s1.3.5 2.2.5c.9 0 1.5-.8 2.1-1.6.7-1 .9-1.9 1-2-.1 0-1.9-.7-1.9-2.8ZM9.9 3.4c.5-.6.8-1.4.7-2.2-.7 0-1.6.5-2.1 1.1-.4.5-.8 1.3-.7 2.1.8.1 1.6-.4 2.1-1Z"/>
           </svg>
@@ -89,7 +89,7 @@
 
           <div class="hero-install-panel" aria-label="Быстрая установка Snowtop">
             <div class="hero-cta-pair">
-              <a class="keycap-cta hero-primary-cta" href="/api/download?src=hero">
+              <a class="keycap-cta hero-primary-cta" href="/api/download?src=hero" data-download-zip="hero">
                 <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
                   <path fill="currentColor" d="M11.6 8.5c0-1.6 1.3-2.4 1.4-2.5-.8-1.1-2-1.3-2.4-1.3-1-.1-2 .6-2.5.6s-1.3-.6-2.2-.6c-1.1 0-2.2.7-2.8 1.7-1.2 2.1-.3 5.2.8 6.8.6.8 1.2 1.7 2.1 1.7.8 0 1.2-.5 2.2-.5s1.3.5 2.2.5c.9 0 1.5-.8 2.1-1.6.7-1 .9-1.9 1-2-.1 0-1.9-.7-1.9-2.8ZM9.9 3.4c.5-.6.8-1.4.7-2.2-.7 0-1.6.5-2.1 1.1-.4.5-.8 1.3-.7 2.1.8.1 1.6-.4 2.1-1Z"/>
                 </svg>
@@ -107,7 +107,7 @@
 
             <button type="button" class="cli-copy-bar" id="hero-copy-cli" aria-label="Скопировать команду установки для Терминала macOS">
               <span class="cli-prompt" aria-hidden="true">$</span>
-              <code class="cli-code" id="hero-cli-code">curl -fsSL https://snowtop-chi.vercel.app/install.sh | sh</code>
+              <code class="cli-code" id="hero-cli-code">curl -fsSL https://snowtop-chi.vercel.app/install.sh | bash</code>
               <span class="cli-copy-chip" id="hero-copy-chip">
                 <svg class="ic-copy" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
                   <rect x="5.2" y="5.2" width="8.3" height="8.3" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/>
@@ -466,7 +466,7 @@
           </p>
 
           <div class="setup-cta-stack">
-            <a class="keycap-cta" href="/api/download?src=setup">
+            <a class="keycap-cta" href="/api/download?src=setup" data-download-zip="setup">
               <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
                 <path fill="currentColor" d="M11.6 8.5c0-1.6 1.3-2.4 1.4-2.5-.8-1.1-2-1.3-2.4-1.3-1-.1-2 .6-2.5.6s-1.3-.6-2.2-.6c-1.1 0-2.2.7-2.8 1.7-1.2 2.1-.3 5.2.8 6.8.6.8 1.2 1.7 2.1 1.7.8 0 1.2-.5 2.2-.5s1.3.5 2.2.5c.9 0 1.5-.8 2.1-1.6.7-1 .9-1.9 1-2-.1 0-1.9-.7-1.9-2.8ZM9.9 3.4c.5-.6.8-1.4.7-2.2-.7 0-1.6.5-2.1 1.1-.4.5-.8 1.3-.7 2.1.8.1 1.6-.4 2.1-1Z"/>
               </svg>
@@ -475,7 +475,7 @@
 
             <button type="button" class="cli-copy-bar is-compact" id="setup-copy-cli" aria-label="Скопировать команду установки для Терминала">
               <span class="cli-prompt" aria-hidden="true">$</span>
-              <code class="cli-code">curl -fsSL https://snowtop-chi.vercel.app/install.sh | sh</code>
+              <code class="cli-code">curl -fsSL https://snowtop-chi.vercel.app/install.sh | bash</code>
               <span class="cli-copy-chip" id="setup-copy-chip">
                 <span id="setup-copy-status">Копировать</span>
               </span>
@@ -528,14 +528,14 @@
           </div>
 
           <div class="spc-text">
-            <span class="spc-step-tag" id="spc-step-tag">ШАГ 01 · УСТАНОВКА</span>
+            <span class="spc-step-tag" id="spc-step-tag">ШАГ 01 · УСТАНОВКА НА SEQUOIA И TAHOE</span>
             <h3 id="spc-title">Перенесите Snowtop.app в Программы или запустите одну команду</h3>
             <p id="spc-desc">
-              Распакуйте скачанный архив и откройте Snowtop.app. В строке меню появится иконка погоды. Если macOS при первом ручном открытии спросит подтверждение для сборки без нотаризации, кликните правой кнопкой мыши по приложению и выберите «Открыть» (установка через команду Терминала снимает карантин сразу).
+              Команда Терминала ставит Snowtop в /Applications, снимает карантин браузера и запускает утилиту за 5 секунд. При ручной установке из архива перетащите Snowtop.app в /Applications: если macOS Sequoia покажет окно «Файл „Snowtop“ не был открыт», нажмите «Готово», затем откройте Системные настройки → Конфиденциальность и безопасность → Открыть в любом случае.
             </p>
             <div class="spc-shortcut-row" id="spc-shortcuts">
-              <span class="kbd-pill">macOS 13+</span>
-              <span class="kbd-pill">Universal (M1-M4 и Intel)</span>
+              <span class="kbd-pill">macOS 13+ (Sequoia / Tahoe)</span>
+              <span class="kbd-pill">Автозапуск при входе</span>
               <span class="kbd-pill">0 разрешений</span>
             </div>
           </div>
@@ -552,7 +552,7 @@
         <span>Открытая утилита для macOS (MIT). Автор: <a href="https://github.com/LookForExcuses" target="_blank" rel="noopener noreferrer">Oleg Gaponov</a>.</span>
       </div>
       <div class="footer-right">
-        <a href="/api/download?src=footer">Скачать v1.2.2 (.zip)</a>
+        <a href="/api/download?src=footer" data-download-zip="footer">Скачать v1.2.2 (.zip)</a>
         <a href="/stats">Статистика</a>
         <a href="https://t.me/aidevsecopsbot" target="_blank" rel="noopener noreferrer">Telegram</a>
         <a href="https://x.com/ViceBuilder" target="_blank" rel="noopener noreferrer">X (@ViceBuilder)</a>
@@ -561,5 +561,82 @@
       </div>
     </div>
   </footer>
+
+  <div class="install-modal-backdrop" id="download-modal" hidden>
+    <div class="install-modal" role="dialog" aria-modal="true" aria-labelledby="download-modal-title">
+      <div class="im-head">
+        <div class="im-head-copy">
+          <span class="im-kicker">SNOWTOP 1.2.2 · MACOS SEQUOIA И TAHOE</span>
+          <h2 id="download-modal-title">Загрузка Snowtop-1.2.2.zip началась</h2>
+          <p>В macOS 15 Sequoia+ Apple убрала старый запуск правым кликом для архивов из браузера. Выберите удобный способ первого запуска:</p>
+        </div>
+        <button type="button" class="im-close-btn" id="download-modal-close" aria-label="Закрыть окно инструкции">
+          <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+            <path d="M5 5l10 10M15 5L5 15" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="im-body">
+        <section class="im-method" aria-label="Способ 1: установка через Терминал">
+          <div class="im-method-title">
+            <h3>Способ 1. За 5 секунд без окон проверки Apple</h3>
+            <span class="im-method-tag">РЕКОМЕНДУЕТСЯ</span>
+          </div>
+          <button type="button" class="cli-copy-bar" id="modal-copy-curl" aria-label="Скопировать однострочную команду установки">
+            <span class="cli-prompt" aria-hidden="true">$</span>
+            <code class="cli-code">curl -fsSL https://snowtop-chi.vercel.app/install.sh | bash</code>
+            <span class="cli-copy-chip">
+              <svg class="ic-copy" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                <rect x="5.2" y="5.2" width="8.3" height="8.3" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/>
+                <path d="M3.2 10.5H2.8a1.5 1.5 0 0 1-1.5-1.5V2.8a1.5 1.5 0 0 1 1.5-1.5H9a1.5 1.5 0 0 1 1.5 1.5v.4" fill="none" stroke="currentColor" stroke-width="1.4"/>
+              </svg>
+              <svg class="ic-check" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                <path d="M3 8.4 6.4 11.8 13 4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <span id="modal-copy-curl-status">Копировать</span>
+            </span>
+          </button>
+        </section>
+
+        <section class="im-method" aria-label="Способ 2: запуск скачанного архива">
+          <div class="im-method-title">
+            <h3>Способ 2. Для скачанного через браузер архива</h3>
+            <span class="im-method-tag">Snowtop-1.2.2.zip</span>
+          </div>
+          <ol class="im-steps">
+            <li>Перетащите <strong>Snowtop.app</strong> в папку <strong>/Applications</strong> («Программы»), чтобы утилита не пропала после перезагрузки Mac.</li>
+            <li>Если появится окно «Файл „Snowtop“ не был открыт», нажмите <strong>«Готово»</strong> (не нажимайте «Переместить в Корзину»), затем откройте <strong>Системные настройки → Конфиденциальность и безопасность → Открыть в любом случае</strong>.</li>
+            <li>Либо снимите карантин с установленного приложения одной командой:</li>
+          </ol>
+
+          <button type="button" class="cli-copy-bar" id="modal-copy-xattr" aria-label="Скопировать команду снятия карантина xattr">
+            <span class="cli-prompt" aria-hidden="true">$</span>
+            <code class="cli-code">xattr -dr com.apple.quarantine /Applications/Snowtop.app &amp;&amp; open /Applications/Snowtop.app</code>
+            <span class="cli-copy-chip">
+              <svg class="ic-copy" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                <rect x="5.2" y="5.2" width="8.3" height="8.3" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/>
+                <path d="M3.2 10.5H2.8a1.5 1.5 0 0 1-1.5-1.5V2.8a1.5 1.5 0 0 1 1.5-1.5H9a1.5 1.5 0 0 1 1.5 1.5v.4" fill="none" stroke="currentColor" stroke-width="1.4"/>
+              </svg>
+              <svg class="ic-check" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                <path d="M3 8.4 6.4 11.8 13 4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <span id="modal-copy-xattr-status">Копировать</span>
+            </span>
+          </button>
+
+          <div class="im-sha-box">
+            <span class="im-sha-label">SHA-256 архива Snowtop-1.2.2.zip</span>
+            <code class="im-sha-value" id="modal-sha256">8f0017e0b578e15fce5384c0df6fa3f62837ce0bde6d005ee8593b873bdb2dc4</code>
+          </div>
+        </section>
+
+        <div class="im-foot">
+          <a class="im-direct-link" href="/downloads/Snowtop-1.2.2.zip" download="Snowtop-1.2.2.zip">Если загрузка не началась, скачать Snowtop-1.2.2.zip напрямую</a>
+          <button type="button" class="ghost-action-btn" id="download-modal-done">Готово</button>
+        </div>
+      </div>
+    </div>
+  </div>
 </body>
 </html>

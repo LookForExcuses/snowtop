@@ -8,7 +8,7 @@ export const GITHUB_LATEST_ZIP = `https://github.com/${GITHUB_REPO}/releases/lat
 export const CDN_FALLBACK_ZIP = `https://snowtop-chi.vercel.app/downloads/Snowtop-${LATEST_VERSION}.zip`;
 export const UPDATE_TITLE = `Доступна актуальная сборка Snowtop v${LATEST_VERSION}`;
 export const UPDATE_NOTICE =
-  'Исправлена привязка к окнам и челке MacBook, добавлены 4 времени года, обтекание панели Dock и список исключений для приложений.';
+  'Исправлен пропуск кликов мыши на macOS Sequoia и Tahoe, добавлен автоперенос в папку Программы, автозапуск при входе и системное меню с Cmd+Q.';
 
 export function cleanTag(raw, fallback = 'unknown', maxLen = 28) {
   if (typeof raw !== 'string') return fallback;

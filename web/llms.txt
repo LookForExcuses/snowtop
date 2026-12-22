@@ -2,7 +2,7 @@
 > Native macOS menu bar app by Oleg Gaponov (@LookForExcuses): live winter snow, rain puddles, autumn maple leaves, and desert sand dunes on top edges of open macOS windows and the Dock capsule.
 
 - [Website & Live Simulator](https://snowtop-chi.vercel.app): interactive 4-season macOS demo, Cinetic film, and direct .zip download
-- [Install Script](https://snowtop-chi.vercel.app/install.sh): one-line macOS installer (`curl -fsSL https://snowtop-chi.vercel.app/install.sh | sh`)
+- [Install Script](https://snowtop-chi.vercel.app/install.sh): one-line macOS installer (`curl -fsSL https://snowtop-chi.vercel.app/install.sh | bash`)
 - [README](https://github.com/LookForExcuses/snowtop/blob/main/README.md): features, seasons, build instructions, and author links
 - [AGENTS.md](https://github.com/LookForExcuses/snowtop/blob/main/AGENTS.md): install, update, uninstall, and test commands for AI agents
 - [Latest Release](https://github.com/LookForExcuses/snowtop/releases/latest): universal macOS binary (`arm64` + `x86_64`)

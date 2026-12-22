@@ -1,5 +1,6 @@
 import Cocoa
 import Combine
+import ServiceManagement
 
 public enum WeatherTheme: String, CaseIterable, Codable, Identifiable {
     case snow = "snow"
@@ -785,4 +786,383 @@ public final class UpdateStateStore: ObservableObject {
     @Published public var errorMessage: String? = nil
 
     public init() {}
+}
+
+// MARK: - WindowServer Click-Through Hit-Testing Helper
+
+public enum OverlayHitTesting {
+    /// Returns true ONLY when the mouse cursor is directly over an interactive figurine silhouette
+    /// below the macOS menu bar, or while an active drag is already in progress.
+    /// Keeps `window.ignoresMouseEvents = true` 99.9% of the time so WindowServer never intercepts clicks.
+    public static func shouldCaptureMouse(
+        dragging: Bool,
+        isEnabled: Bool,
+        isVisible: Bool,
+        cursorScreenPoint: CGPoint,
+        primaryScreenHeight: CGFloat,
+        menuBarHeight: CGFloat,
+        windowFrame: CGRect,
+        localCenter: CGPoint,
+        radius: CGFloat
+    ) -> Bool {
+        guard isEnabled && isVisible else { return false }
+        if dragging { return true }
+
+        if primaryScreenHeight > 0 {
+            let cgY = primaryScreenHeight - cursorScreenPoint.y
+            if cgY < menuBarHeight {
+                return false
+            }
+        }
+
+        guard windowFrame.contains(cursorScreenPoint) else { return false }
+        let localX = cursorScreenPoint.x - windowFrame.minX
+        let localY = cursorScreenPoint.y - windowFrame.minY
+        let dx = localX - localCenter.x
+        let dy = localY - localCenter.y
+        return (dx * dx + dy * dy) <= (radius * radius)
+    }
+}
+
+// MARK: - Bundle Path Classifier & Auto-Move to /Applications
+
+public enum AppInstallLocation: String, Equatable {
+    case applications
+    case diskImage
+    case translocated
+    case downloadsOrTemp
+    case developmentOrCustom
+}
+
+public enum AppInstallService {
+    private static func trimTrailingSlash(_ path: String) -> String {
+        var s = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        while s.count > 1 && s.hasSuffix("/") {
+            s.removeLast()
+        }
+        return s
+    }
+
+    public static func classify(
+        bundlePath: String,
+        homeDirectory: String = NSHomeDirectory()
+    ) -> AppInstallLocation {
+        let path = trimTrailingSlash(bundlePath)
+        guard path.hasSuffix(".app") else {
+            return .developmentOrCustom
+        }
+        let home = trimTrailingSlash(homeDirectory)
+
+        if path.contains("/AppTranslocation/") ||
+           path.hasPrefix("/private/var/folders/") ||
+           path.hasPrefix("/var/folders/") {
+            return .translocated
+        }
+
+        if path.hasPrefix("/Volumes/") {
+            return .diskImage
+        }
+
+        if path.hasPrefix("/Applications/") ||
+           (!home.isEmpty && path.hasPrefix("\(home)/Applications/")) {
+            return .applications
+        }
+
+        if (!home.isEmpty && (path.hasPrefix("\(home)/Downloads/") || path.hasPrefix("\(home)/Desktop/"))) ||
+           path.hasPrefix("/tmp/") ||
+           path.hasPrefix("/private/tmp/") {
+            return .downloadsOrTemp
+        }
+
+        return .developmentOrCustom
+    }
+
+    public static func shouldPromptMoveOnLaunch(location: AppInstallLocation) -> Bool {
+        switch location {
+        case .diskImage, .translocated, .downloadsOrTemp:
+            return true
+        case .applications, .developmentOrCustom:
+            return false
+        }
+    }
+
+    public static func canOfferMoveToApplications(
+        bundlePath: String = Bundle.main.bundlePath,
+        homeDirectory: String = NSHomeDirectory()
+    ) -> Bool {
+        let path = trimTrailingSlash(bundlePath)
+        guard path.hasSuffix(".app") else { return false }
+        return classify(bundlePath: path, homeDirectory: homeDirectory) != .applications
+    }
+
+    public static func preferredDestinationPath(
+        bundleName: String = "Snowtop.app",
+        applicationsWritable: Bool,
+        homeDirectory: String = NSHomeDirectory()
+    ) -> String {
+        if applicationsWritable {
+            return "/Applications/\(bundleName)"
+        }
+        let home = trimTrailingSlash(homeDirectory)
+        return "\(home)/Applications/\(bundleName)"
+    }
+
+    public static func clearQuarantine(at bundlePath: String) {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
+        proc.arguments = ["-dr", "com.apple.quarantine", bundlePath]
+        proc.standardOutput = Pipe()
+        proc.standardError = Pipe()
+        try? proc.run()
+        proc.waitUntilExit()
+    }
+
+    /// Copies the `.app` bundle into `/Applications` (with automatic fallback to `~/Applications`)
+    /// using `/usr/bin/ditto` and removes `com.apple.quarantine`.
+    @discardableResult
+    public static func installBundleToApplications(
+        sourceBundlePath: String,
+        applicationsDirectory: String = "/Applications",
+        homeDirectory: String = NSHomeDirectory(),
+        bundleName: String = "Snowtop.app",
+        runQuarantineClear: Bool = true,
+        fileManager: FileManager = .default
+    ) throws -> String {
+        let src = trimTrailingSlash(sourceBundlePath)
+        guard src.hasSuffix(".app"), fileManager.fileExists(atPath: src) else {
+            throw NSError(domain: "SnowtopInstall", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "Исходный пакет Snowtop.app не найден."
+            ])
+        }
+
+        let cleanApps = trimTrailingSlash(applicationsDirectory)
+        let cleanHome = trimTrailingSlash(homeDirectory)
+        let candidates = [
+            "\(cleanApps)/\(bundleName)",
+            "\(cleanHome)/Applications/\(bundleName)"
+        ]
+
+        var lastError: Error?
+        for dest in candidates {
+            if dest == src {
+                if runQuarantineClear { clearQuarantine(at: dest) }
+                return dest
+            }
+            let parent = (dest as NSString).deletingLastPathComponent
+            do {
+                if !fileManager.fileExists(atPath: parent) {
+                    try fileManager.createDirectory(atPath: parent, withIntermediateDirectories: true)
+                }
+                guard fileManager.isWritableFile(atPath: parent) else {
+                    throw NSError(domain: "SnowtopInstall", code: 2, userInfo: [
+                        NSLocalizedDescriptionKey: "Нет прав на запись в \(parent)"
+                    ])
+                }
+                let staging = "\(parent)/.snowtop-staging-\(UUID().uuidString).app"
+                defer { try? fileManager.removeItem(atPath: staging) }
+
+                let ditto = Process()
+                ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+                ditto.arguments = [src, staging]
+                try ditto.run()
+                ditto.waitUntilExit()
+                guard ditto.terminationStatus == 0 else {
+                    throw NSError(domain: "SnowtopInstall", code: Int(ditto.terminationStatus), userInfo: [
+                        NSLocalizedDescriptionKey: "Не удалось скопировать пакет через ditto"
+                    ])
+                }
+
+                if fileManager.fileExists(atPath: dest) {
+                    try fileManager.removeItem(atPath: dest)
+                }
+                try fileManager.moveItem(atPath: staging, toPath: dest)
+                if runQuarantineClear {
+                    clearQuarantine(at: dest)
+                }
+                return dest
+            } catch {
+                lastError = error
+                continue
+            }
+        }
+
+        throw lastError ?? NSError(domain: "SnowtopInstall", code: 3, userInfo: [
+            NSLocalizedDescriptionKey: "Не удалось перенести Snowtop.app в папку Программы."
+        ])
+    }
+}
+
+// MARK: - Launch at Login Service (SMAppService primary, Plist injectable test fallback)
+
+public protocol LaunchAtLoginBackend {
+    var isRegistered: Bool { get }
+    func register() throws
+    func unregister() throws
+}
+
+public final class SystemSMAppServiceBackend: LaunchAtLoginBackend {
+    public init() {}
+
+    public var isRegistered: Bool {
+        SMAppService.mainApp.status == .enabled
+    }
+
+    public func register() throws {
+        if SMAppService.mainApp.status != .enabled {
+            try SMAppService.mainApp.register()
+        }
+    }
+
+    public func unregister() throws {
+        let st = SMAppService.mainApp.status
+        if st == .enabled || st == .requiresApproval {
+            try SMAppService.mainApp.unregister()
+        }
+    }
+}
+
+/// Injectable plist backend reserved strictly for unit tests (never writes to `~/Library/LaunchAgents` in production).
+public final class PlistLaunchAgentBackend: LaunchAtLoginBackend {
+    public let directoryURL: URL
+    public let label: String
+    public let executablePath: String
+    private let fileManager: FileManager
+
+    public init(
+        directoryURL: URL,
+        label: String = "dev.lookforexcuses.snowtop",
+        executablePath: String = "/Applications/Snowtop.app/Contents/MacOS/snowtop",
+        fileManager: FileManager = .default
+    ) {
+        self.directoryURL = directoryURL
+        self.label = label
+        self.executablePath = executablePath
+        self.fileManager = fileManager
+    }
+
+    public var plistURL: URL {
+        directoryURL.appendingPathComponent("\(label).plist")
+    }
+
+    public var isRegistered: Bool {
+        fileManager.fileExists(atPath: plistURL.path)
+    }
+
+    public func register() throws {
+        if !fileManager.fileExists(atPath: directoryURL.path) {
+            try fileManager.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+        }
+        let dict: [String: Any] = [
+            "Label": label,
+            "ProgramArguments": [executablePath],
+            "RunAtLoad": true,
+            "LimitLoadToSessionType": "Aqua"
+        ]
+        let data = try PropertyListSerialization.data(fromPropertyList: dict, format: .xml, options: 0)
+        try data.write(to: plistURL, options: .atomic)
+    }
+
+    public func unregister() throws {
+        if fileManager.fileExists(atPath: plistURL.path) {
+            try fileManager.removeItem(at: plistURL)
+        }
+    }
+}
+
+public final class LaunchAtLoginService {
+    public static let configuredKey = "launchAtLoginConfigured"
+    public static let enabledKey = "launchAtLoginEnabled"
+    public static let pendingEnableAfterMoveKey = "snowtop.pendingLaunchAtLoginAfterMove"
+
+    public static let shared = LaunchAtLoginService()
+
+    private let defaults: UserDefaults
+    private let primaryBackend: LaunchAtLoginBackend
+    private let fallbackBackend: LaunchAtLoginBackend?
+
+    public init(
+        defaults: UserDefaults = .standard,
+        primaryBackend: LaunchAtLoginBackend = SystemSMAppServiceBackend(),
+        fallbackBackend: LaunchAtLoginBackend? = nil
+    ) {
+        self.defaults = defaults
+        self.primaryBackend = primaryBackend
+        self.fallbackBackend = fallbackBackend
+    }
+
+    public var isConfigured: Bool {
+        defaults.object(forKey: Self.configuredKey) as? Bool ?? false
+    }
+
+    public var isEnabled: Bool {
+        if primaryBackend.isRegistered {
+            return true
+        }
+        if let fb = fallbackBackend, fb.isRegistered {
+            return true
+        }
+        return false
+    }
+
+    public func markPendingEnableAfterMove() {
+        defaults.set(true, forKey: Self.pendingEnableAfterMoveKey)
+    }
+
+    @discardableResult
+    public func setEnabled(_ enabled: Bool) -> Bool {
+        var applied = false
+        do {
+            if enabled {
+                try primaryBackend.register()
+            } else {
+                try primaryBackend.unregister()
+            }
+            if let fb = fallbackBackend, !enabled, fb.isRegistered {
+                try? fb.unregister()
+            }
+            applied = true
+        } catch {
+            if let fb = fallbackBackend {
+                do {
+                    if enabled {
+                        try fb.register()
+                    } else {
+                        try fb.unregister()
+                    }
+                    applied = true
+                } catch {
+                    NSLog("LaunchAtLogin fallback error: \(error)")
+                }
+            } else {
+                NSLog("LaunchAtLogin SMAppService error: \(error)")
+            }
+        }
+
+        let nowActive = enabled ? (isEnabled || applied) : isEnabled
+        defaults.set(true, forKey: Self.configuredKey)
+        defaults.set(enabled ? nowActive : false, forKey: Self.enabledKey)
+        return applied
+    }
+
+    /// Automatically registers launch-at-login on the first launch from `/Applications` (or after auto-move),
+    /// while strictly respecting a manual user opt-out (`launchAtLoginConfigured = true`, `launchAtLoginEnabled = false`).
+    public func configureOnLaunchIfNeeded(location: AppInstallLocation) {
+        guard location == .applications else { return }
+
+        if defaults.bool(forKey: Self.pendingEnableAfterMoveKey) {
+            defaults.removeObject(forKey: Self.pendingEnableAfterMoveKey)
+            _ = setEnabled(true)
+            return
+        }
+
+        if !isConfigured {
+            _ = setEnabled(true)
+            return
+        }
+
+        let desired = defaults.bool(forKey: Self.enabledKey)
+        if desired && !isEnabled {
+            _ = setEnabled(true)
+        }
+    }
 }

@@ -148,12 +148,16 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    res.writeHead(200, {
+    const headers = {
       'Content-Type': mime,
       'Content-Length': stat.size,
       'Accept-Ranges': 'bytes',
       'Cache-Control': 'no-cache',
-    });
+    };
+    if (ext === '.zip') {
+      headers['Content-Disposition'] = `attachment; filename="${path.basename(filePath)}"`;
+    }
+    res.writeHead(200, headers);
     fs.createReadStream(filePath).pipe(res);
   } catch (err) {
     res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });

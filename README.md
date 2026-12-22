@@ -42,26 +42,30 @@ Built and maintained by **Oleg Gaponov** ([@LookForExcuses](https://github.com/L
 
 ## Install
 
-### One-line install (Terminal & AI Agents)
+### Way 1: One-line install in 5 seconds (no Gatekeeper dialogs, Terminal & AI Agents)
 
 ```sh
-curl -fsSL https://snowtop-chi.vercel.app/install.sh | sh
+curl -fsSL https://snowtop-chi.vercel.app/install.sh | bash
 ```
 
 Or directly from GitHub Raw:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/LookForExcuses/snowtop/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/LookForExcuses/snowtop/main/install.sh | bash
 ```
 
-### Manual download
+### Way 2: Manual `.zip` download (macOS Sequoia & Tahoe Gatekeeper guide)
 
 1. Download `Snowtop-1.2.2.zip` from the [Official Website](https://snowtop-chi.vercel.app) or [GitHub Releases](https://github.com/LookForExcuses/snowtop/releases/latest).
-2. Unzip and move `Snowtop.app` into `/Applications`.
-3. Snowtop is ad-hoc signed without Apple notarization. If Gatekeeper asks on first manual launch, right-click `Snowtop.app` and select **Open**, or clear quarantine once:
-   ```sh
-   xattr -dr com.apple.quarantine /Applications/Snowtop.app
-   ```
+   - **SHA-256 (`Snowtop-1.2.2.zip`)**: `8f0017e0b578e15fce5384c0df6fa3f62837ce0bde6d005ee8593b873bdb2dc4`
+2. Unzip and drag `Snowtop.app` into `/Applications` so it stays installed after reboot and enables Launch at Login automatically (if launched from `~/Downloads` or `AppTranslocation`, Snowtop also offers a 1-click move to `/Applications`).
+3. In **macOS 15 Sequoia / macOS 26 Tahoe**, Apple removed the old right-click Open shortcut for non-notarized browser downloads:
+   - When macOS shows *"“Snowtop” Not Opened"* (*«Файл „Snowtop“ не был открыт»*), click **Done** (*«Готово»*, do not click *Move to Trash*).
+   - Open **System Settings → Privacy & Security** (*Системные настройки → Конфиденциальность и безопасность*), scroll down, and click **Open Anyway** (*«Открыть в любом случае»*).
+   - Or clear the browser quarantine attribute and launch in one command:
+     ```sh
+     xattr -dr com.apple.quarantine /Applications/Snowtop.app && open /Applications/Snowtop.app
+     ```
 
 ---
 

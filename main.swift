@@ -1075,13 +1075,39 @@ final class Shovel {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 120, height: 130), styleMask: .borderless, backing: .buffered, defer: false)
         window.isOpaque = false; window.backgroundColor = .clear; window.hasShadow = false
         window.level = NSWindow.Level(rawValue: 27)
+        window.ignoresMouseEvents = true
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         view = ShovelView(frame: NSRect(x: 0, y: 0, width: 120, height: 130))
         window.contentView = view
-        view.onGrab = { [weak self] in self?.dragging = true; self?.free = true; self?.attachedID = nil; self?.lastTip = nil }
+        view.onGrab = { [weak self] in
+            self?.dragging = true
+            self?.free = true
+            self?.attachedID = nil
+            self?.lastTip = nil
+            self?.window.ignoresMouseEvents = false
+        }
         view.onRelease = { [weak self] in self?.release() }
         reset()
         window.orderFrontRegardless()
+    }
+
+    func syncMouseInteractivity(cursor: CGPoint, screenHeight: CGFloat) {
+        let prefs = SnowPreferences.shared
+        let capture = OverlayHitTesting.shouldCaptureMouse(
+            dragging: dragging,
+            isEnabled: prefs.isEnabled && prefs.showShovel,
+            isVisible: window.isVisible,
+            cursorScreenPoint: cursor,
+            primaryScreenHeight: screenHeight,
+            menuBarHeight: menuBarH,
+            windowFrame: window.frame,
+            localCenter: CGPoint(x: shovelTip.x, y: shovelTip.y + 12),
+            radius: 26
+        )
+        let shouldIgnore = !capture
+        if window.ignoresMouseEvents != shouldIgnore {
+            window.ignoresMouseEvents = shouldIgnore
+        }
     }
 
     func reset() {
@@ -1124,6 +1150,8 @@ final class Shovel {
     func update() {
         let prefs = SnowPreferences.shared
         guard prefs.showShovel && prefs.isEnabled else {
+            dragging = false
+            if !window.ignoresMouseEvents { window.ignoresMouseEvents = true }
             if window.isVisible { window.orderOut(nil) }
             return
         }
@@ -1473,13 +1501,38 @@ final class Snowman {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 90, height: 100), styleMask: .borderless, backing: .buffered, defer: false)
         window.isOpaque = false; window.backgroundColor = .clear; window.hasShadow = false
         window.level = NSWindow.Level(rawValue: 27)
+        window.ignoresMouseEvents = true
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         view = SnowmanView(frame: NSRect(x: 0, y: 0, width: 90, height: 100))
         window.contentView = view
-        view.onGrab = { [weak self] in self?.dragging = true; self?.free = true; self?.attachedID = nil }
+        view.onGrab = { [weak self] in
+            self?.dragging = true
+            self?.free = true
+            self?.attachedID = nil
+            self?.window.ignoresMouseEvents = false
+        }
         view.onRelease = { [weak self] in self?.release() }
         reset()
         window.orderFrontRegardless()
+    }
+
+    func syncMouseInteractivity(cursor: CGPoint, screenHeight: CGFloat, shovelDragging: Bool) {
+        let prefs = SnowPreferences.shared
+        let capture = !shovelDragging && OverlayHitTesting.shouldCaptureMouse(
+            dragging: dragging,
+            isEnabled: prefs.isEnabled && prefs.showSnowman,
+            isVisible: window.isVisible,
+            cursorScreenPoint: cursor,
+            primaryScreenHeight: screenHeight,
+            menuBarHeight: menuBarH,
+            windowFrame: window.frame,
+            localCenter: CGPoint(x: snowmanBase.x, y: snowmanBase.y + 16),
+            radius: 25
+        )
+        let shouldIgnore = !capture
+        if window.ignoresMouseEvents != shouldIgnore {
+            window.ignoresMouseEvents = shouldIgnore
+        }
     }
 
     func triggerBounce() {
@@ -1523,6 +1576,8 @@ final class Snowman {
     func update() {
         let prefs = SnowPreferences.shared
         guard prefs.showSnowman && prefs.isEnabled else {
+            dragging = false
+            if !window.ignoresMouseEvents { window.ignoresMouseEvents = true }
             if window.isVisible { window.orderOut(nil) }
             return
         }
@@ -1868,15 +1923,29 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     let popoverVM = PopoverViewModel()
     var themeCancellable: AnyCancellable?
     var updateCancellable: AnyCancellable?
+    var globalMouseMonitor: Any?
+    var localMouseMonitor: Any?
     var lastAppliedTheme: WeatherTheme = SnowPreferences.shared.theme
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        setupMainMenu()
+        let installLocation = AppInstallService.classify(bundlePath: Bundle.main.bundlePath)
+        LaunchAtLoginService.shared.configureOnLaunchIfNeeded(location: installLocation)
+
         setupOverlays()
         shovel = Shovel()
         snowman = Snowman()
         activeMascotRef = snowman
+        setupMouseHitTestMonitors()
         setupStatusItemAndPopover()
         refreshWindows()
+        syncPopoverHeight()
+
+        if AppInstallService.shouldPromptMoveOnLaunch(location: installLocation) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+                self?.promptMoveToApplicationsIfNeeded(location: installLocation)
+            }
+        }
 
         themeCancellable = SnowPreferences.shared.$theme
             .receive(on: RunLoop.main)
@@ -1886,9 +1955,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         updateCancellable = UpdateStateStore.shared.$availableUpdate
             .receive(on: RunLoop.main)
-            .sink { [weak self] info in
+            .sink { [weak self] _ in
                 guard let self = self else { return }
-                self.popover?.contentSize = NSSize(width: 356, height: info != nil ? 672 : 598)
+                self.syncPopoverHeight()
                 self.updateStatusBarIcon(for: SnowPreferences.shared.theme)
             }
 
@@ -1966,12 +2035,138 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func syncPopoverHeight() {
+        var h: CGFloat = 598
+        if UpdateStateStore.shared.availableUpdate != nil { h += 74 }
+        if AppInstallService.canOfferMoveToApplications() { h += 58 }
+        popover?.contentSize = NSSize(width: 356, height: h)
+    }
+
+    func setupMouseHitTestMonitors() {
+        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .leftMouseDown, .leftMouseUp]
+        globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] _ in
+            self?.updateOverlayMousePassthrough()
+        }
+        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
+            self?.updateOverlayMousePassthrough()
+            return event
+        }
+    }
+
+    func updateOverlayMousePassthrough() {
+        for (win, _) in overlays where !win.ignoresMouseEvents {
+            win.ignoresMouseEvents = true
+        }
+        let cursor = NSEvent.mouseLocation
+        let screenH = primaryHeight()
+        shovel?.syncMouseInteractivity(cursor: cursor, screenHeight: screenH)
+        snowman?.syncMouseInteractivity(cursor: cursor, screenHeight: screenH, shovelDragging: shovel?.dragging ?? false)
+    }
+
+    func setupMainMenu() {
+        let mainMenu = NSMenu()
+
+        // 1. Application Menu (Snowtop: ⌘, / ⌘H / ⌘Q)
+        let appMenuItem = NSMenuItem()
+        mainMenu.addItem(appMenuItem)
+        let appMenu = NSMenu(title: "Snowtop")
+        appMenuItem.submenu = appMenu
+
+        let settingsItem = appMenu.addItem(withTitle: "Настройки Snowtop…", action: #selector(openSettingsFromMenu), keyEquivalent: ",")
+        settingsItem.target = self
+
+        if AppInstallService.canOfferMoveToApplications() {
+            let moveItem = appMenu.addItem(withTitle: "Перенести в Программы", action: #selector(moveToApplicationsFromMenu), keyEquivalent: "")
+            moveItem.target = self
+        }
+
+        appMenu.addItem(.separator())
+        let hideItem = appMenu.addItem(withTitle: "Скрыть Snowtop", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        hideItem.target = NSApp
+
+        appMenu.addItem(.separator())
+        let quitItem = appMenu.addItem(withTitle: "Выйти из Snowtop", action: #selector(quit), keyEquivalent: "q")
+        quitItem.target = self
+
+        // 2. File / Window Menu (⌘W)
+        let windowMenuItem = NSMenuItem()
+        mainMenu.addItem(windowMenuItem)
+        let windowMenu = NSMenu(title: "Окно")
+        windowMenuItem.submenu = windowMenu
+        let closeItem = windowMenu.addItem(withTitle: "Закрыть окно", action: #selector(closeKeyWindowOrPopover), keyEquivalent: "w")
+        closeItem.target = self
+
+        // 3. Edit Menu (Правка: ⌘Z / ⌘⇧Z / ⌘X / ⌘C / ⌘V / ⌘A)
+        let editMenuItem = NSMenuItem()
+        mainMenu.addItem(editMenuItem)
+        let editMenu = NSMenu(title: "Правка")
+        editMenuItem.submenu = editMenu
+        editMenu.addItem(withTitle: "Отменить", action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = editMenu.addItem(withTitle: "Повторить", action: Selector(("redo:")), keyEquivalent: "Z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "Вырезать", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Скопировать", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Вставить", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Выбрать всё", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+
+        NSApp.mainMenu = mainMenu
+    }
+
+    func promptMoveToApplicationsIfNeeded(location: AppInstallLocation) {
+        let reason: String
+        switch location {
+        case .translocated:
+            reason = "Сейчас Snowtop открыт во временной карантинной папке macOS (AppTranslocation), которая очищается после перезагрузки."
+        case .diskImage:
+            reason = "Сейчас Snowtop запущен с временного образа диска (/Volumes), который пропадёт после отключения или перезагрузки."
+        case .downloadsOrTemp:
+            reason = "Сейчас Snowtop запущен из папки «Загрузки» или временной директории."
+        case .applications, .developmentOrCustom:
+            return
+        }
+        let message = "\(reason)\n\nПеренести Snowtop.app в папку «Программы» (/Applications), снять карантин и включить автозапуск при входе в систему?"
+        if Updater.alert("Перенести Snowtop в «Программы»?", message, ok: "Перенести в Программы", cancel: "Позже") {
+            performMoveToApplications()
+        }
+    }
+
+    func performMoveToApplications() {
+        popover?.performClose(nil)
+        let currentPath = Bundle.main.bundlePath
+        do {
+            let installedPath = try AppInstallService.installBundleToApplications(sourceBundlePath: currentPath)
+            LaunchAtLoginService.shared.markPendingEnableAfterMove()
+
+            let fm = FileManager.default
+            let loc = AppInstallService.classify(bundlePath: currentPath)
+            let parentDir = (currentPath as NSString).deletingLastPathComponent
+            let shouldRemoveOld = (installedPath != currentPath && loc == .downloadsOrTemp && fm.isWritableFile(atPath: parentDir))
+            let cleanupCmd = shouldRemoveOld ? "rm -rf \"\(currentPath)\" 2>/dev/null || true" : ":"
+            let pid = ProcessInfo.processInfo.processIdentifier
+
+            let relaunchScript = """
+            while kill -0 \(pid) 2>/dev/null; do sleep 0.15; done
+            \(cleanupCmd)
+            /usr/bin/open "\(installedPath)"
+            """
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/bin/sh")
+            proc.arguments = ["-c", relaunchScript]
+            try proc.run()
+            NSApp.terminate(nil)
+        } catch {
+            _ = Updater.alert("Не удалось перенести Snowtop", error.localizedDescription)
+        }
+    }
+
     func setupStatusItemAndPopover() {
         popoverVM.onClearSnow = { [weak self] in self?.clear() }
         popoverVM.onResetShovel = { [weak self] in self?.resetShovel() }
         popoverVM.onResetSnowman = { [weak self] in self?.resetSnowman() }
         popoverVM.onHidePopover = { [weak self] in self?.popover.performClose(nil) }
         popoverVM.onShowPopover = { [weak self] in self?.showPopover() }
+        popoverVM.onMoveToApplications = { [weak self] in self?.performMoveToApplications() }
 
         popover = NSPopover()
         popover.contentSize = NSSize(width: 356, height: 598)
@@ -1980,6 +2175,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         popover.contentViewController = NSHostingController(rootView: SnowtopPopoverView(vm: popoverVM))
 
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.isVisible = true
         if let btn = item.button {
             updateStatusBarIcon(for: SnowPreferences.shared.theme)
             btn.target = self
@@ -1989,7 +2185,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func statusBarClicked(_ sender: NSStatusBarButton) {
-        if let event = NSApp.currentEvent, event.type == .rightMouseUp {
+        if let event = NSApp.currentEvent,
+           (event.type == .rightMouseUp || event.modifierFlags.contains(.control)) {
             let prefs = SnowPreferences.shared
             let th = prefs.theme
             let menu = NSMenu()
@@ -1998,8 +2195,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 upd.target = self
                 menu.addItem(.separator())
             }
+            if AppInstallService.canOfferMoveToApplications() {
+                let moveItem = menu.addItem(withTitle: "Перенести в Программы", action: #selector(moveToApplicationsFromMenu), keyEquivalent: "")
+                moveItem.target = self
+                menu.addItem(.separator())
+            }
+
+            let settingsItem = menu.addItem(withTitle: "Настройки Snowtop…", action: #selector(openSettingsFromMenu), keyEquivalent: ",")
+            settingsItem.target = self
+            menu.addItem(.separator())
+
             let pauseTitle = prefs.isEnabled ? th.pauseActionTitle : th.resumeActionTitle
             menu.addItem(withTitle: pauseTitle, action: #selector(toggleSnow), keyEquivalent: "").target = self
+            menu.addItem(withTitle: th.clearButtonTitle, action: #selector(clear), keyEquivalent: "").target = self
 
             menu.addItem(.separator())
             for candidate in WeatherTheme.allCases {
@@ -2022,12 +2230,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             dockItem.target = self
             dockItem.state = prefs.dockSnow ? .on : .off
 
-            menu.addItem(.separator())
-            menu.addItem(withTitle: th.clearButtonTitle, action: #selector(clear), keyEquivalent: "").target = self
             menu.addItem(withTitle: "Вернуть фигурки на место", action: #selector(resetFigures), keyEquivalent: "").target = self
             menu.addItem(.separator())
-            menu.addItem(withTitle: "Проверить обновления...", action: #selector(checkUpdatesFromMenu), keyEquivalent: "").target = self
-            menu.addItem(withTitle: "Выйти из Snowtop", action: #selector(quit), keyEquivalent: "q").target = self
+
+            let loginItem = menu.addItem(withTitle: "Запускать при входе в систему", action: #selector(toggleLaunchAtLoginFromMenu), keyEquivalent: "")
+            loginItem.target = self
+            loginItem.state = LaunchAtLoginService.shared.isEnabled ? .on : .off
+
+            menu.addItem(withTitle: "Проверить обновления…", action: #selector(checkUpdatesFromMenu), keyEquivalent: "").target = self
+            menu.addItem(.separator())
+
+            let quitItem = menu.addItem(withTitle: "Выйти из Snowtop", action: #selector(quit), keyEquivalent: "q")
+            quitItem.keyEquivalentModifierMask = [.command]
+            quitItem.target = self
+
             item.menu = menu
             item.button?.performClick(nil)
             item.menu = nil
@@ -2079,6 +2295,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         refreshWindows()
         shovel?.update()
         snowman?.update()
+        updateOverlayMousePassthrough()
         let moved = prev != wins.map { $0.rect } || (shovel?.dragging ?? false) || (snowman?.dragging ?? false)
         tickN += 1
         if tickN % 2 == 0 {
@@ -2128,6 +2345,23 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
     @objc func checkUpdatesFromMenu() {
         Updater.check(silent: false)
+    }
+    @objc func openSettingsFromMenu() {
+        showPopover()
+    }
+    @objc func moveToApplicationsFromMenu() {
+        performMoveToApplications()
+    }
+    @objc func toggleLaunchAtLoginFromMenu() {
+        let next = !LaunchAtLoginService.shared.isEnabled
+        popoverVM.setLoginItem(next)
+    }
+    @objc func closeKeyWindowOrPopover() {
+        if popover?.isShown == true {
+            popover.performClose(nil)
+        } else {
+            NSApp.keyWindow?.performClose(nil)
+        }
     }
     @objc func quit() { NSApp.terminate(nil) }
 }

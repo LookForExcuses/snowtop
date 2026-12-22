@@ -99,30 +99,28 @@ final class PopoverViewModel: ObservableObject {
     @Published var reportComment: String = ""
     @Published var screenshot: NSImage? = nil
     @Published var statusMessage: String = ""
-    @Published var launchAtLogin: Bool = (SMAppService.mainApp.status == .enabled)
+    @Published var launchAtLogin: Bool = LaunchAtLoginService.shared.isEnabled
+    @Published var canMoveToApplications: Bool = AppInstallService.canOfferMoveToApplications()
 
     var onClearSnow: (() -> Void)?
     var onResetShovel: (() -> Void)?
     var onResetSnowman: (() -> Void)?
     var onHidePopover: (() -> Void)?
     var onShowPopover: (() -> Void)?
+    var onMoveToApplications: (() -> Void)?
 
     func refreshApps() {
         openApps = currentOpenTargetApps()
         if !openApps.contains(where: { $0.pid == selectedReportPID }) {
             selectedReportPID = openApps.first?.pid ?? 0
         }
-        launchAtLogin = (SMAppService.mainApp.status == .enabled)
+        launchAtLogin = LaunchAtLoginService.shared.isEnabled
+        canMoveToApplications = AppInstallService.canOfferMoveToApplications()
     }
 
     func setLoginItem(_ enabled: Bool) {
-        do {
-            if enabled { try SMAppService.mainApp.register() }
-            else { try SMAppService.mainApp.unregister() }
-        } catch {
-            NSLog("login item error: \(error)")
-        }
-        launchAtLogin = (SMAppService.mainApp.status == .enabled)
+        _ = LaunchAtLoginService.shared.setEnabled(enabled)
+        launchAtLogin = LaunchAtLoginService.shared.isEnabled
     }
 
     func pickAppFromFinder() {
@@ -235,6 +233,10 @@ struct SnowtopPopoverView: View {
     var body: some View {
         VStack(spacing: 0) {
             headerBar
+            if vm.canMoveToApplications {
+                Divider()
+                moveToApplicationsBanner
+            }
             if let info = updateStore.availableUpdate {
                 Divider()
                 updateNotificationBanner(info)
@@ -266,7 +268,42 @@ struct SnowtopPopoverView: View {
             Divider()
             footerBar
         }
-        .frame(width: 356, height: updateStore.availableUpdate != nil ? 672 : 598)
+        .frame(width: 356, height: popoverHeight)
+    }
+
+    private var popoverHeight: CGFloat {
+        var h: CGFloat = 598
+        if updateStore.availableUpdate != nil { h += 74 }
+        if vm.canMoveToApplications { h += 58 }
+        return h
+    }
+
+    private var moveToApplicationsBanner: some View {
+        HStack(alignment: .center, spacing: 9) {
+            Image(systemName: "folder.fill.badge.plus")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundColor(.accentColor)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Запущено из временной папки")
+                    .font(.system(size: 11.5, weight: .semibold))
+                Text("Перенесите в «Программы», чтобы не пропало после перезагрузки.")
+                    .font(.system(size: 10.5))
+                    .foregroundColor(.secondary)
+                    .lineLimit(2)
+            }
+
+            Spacer(minLength: 4)
+
+            Button("Перенести") {
+                vm.onMoveToApplications?()
+            }
+            .controlSize(.small)
+            .buttonStyle(.borderedProminent)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color.accentColor.opacity(0.10))
     }
 
     private func updateNotificationBanner(_ info: UpdateReleaseInfo) -> some View {
@@ -328,11 +365,18 @@ struct SnowtopPopoverView: View {
                     .foregroundColor(.secondary)
                     .lineLimit(1)
             }
-            Spacer()
+            Spacer(minLength: 6)
             Toggle("Активно", isOn: $prefs.isEnabled)
                 .toggleStyle(.switch)
+                .controlSize(.small)
                 .labelsHidden()
                 .help(prefs.isEnabled ? th.pauseActionTitle : th.resumeActionTitle)
+            Button("Выйти") {
+                NSApp.terminate(nil)
+            }
+            .controlSize(.small)
+            .buttonStyle(.bordered)
+            .help("Выйти из Snowtop (⌘Q)")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)

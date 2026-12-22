@@ -71,21 +71,22 @@
     });
   }
 
-  // 3. Inline One-Click CLI Copy Bars (modeled on cmdk InstallButton)
-  const installCmd = 'curl -fsSL https://snowtop-chi.vercel.app/install.sh | sh';
+  // 3. Inline One-Click CLI Copy Bars & macOS Sequoia Gatekeeper Modal
+  const installCmd = 'curl -fsSL https://snowtop-chi.vercel.app/install.sh | bash';
+  const xattrCmd = 'xattr -dr com.apple.quarantine /Applications/Snowtop.app && open /Applications/Snowtop.app';
   let motionPaused = reducedMotion;
 
-  function wireCopyBar(btnId, statusId) {
+  function wireCopyBar(btnId, statusId, textToCopy) {
     const btn = document.getElementById(btnId);
     const statusEl = document.getElementById(statusId);
     if (!btn || !statusEl) return;
     let timer = null;
     btn.addEventListener('click', async () => {
       try {
-        await navigator.clipboard.writeText(installCmd);
+        await navigator.clipboard.writeText(textToCopy);
       } catch (_) {
         const ta = document.createElement('textarea');
-        ta.value = installCmd;
+        ta.value = textToCopy;
         ta.style.position = 'fixed';
         ta.style.opacity = '0';
         document.body.appendChild(ta);
@@ -104,11 +105,76 @@
     });
   }
 
-  wireCopyBar('hero-copy-cli', 'hero-copy-status');
-  wireCopyBar('setup-copy-cli', 'setup-copy-status');
+  wireCopyBar('hero-copy-cli', 'hero-copy-status', installCmd);
+  wireCopyBar('setup-copy-cli', 'setup-copy-status', installCmd);
+  wireCopyBar('modal-copy-curl', 'modal-copy-curl-status', installCmd);
+  wireCopyBar('modal-copy-xattr', 'modal-copy-xattr-status', xattrCmd);
+
+  const downloadModal = document.getElementById('download-modal');
+  const downloadModalClose = document.getElementById('download-modal-close');
+  const downloadModalDone = document.getElementById('download-modal-done');
+  let lastDownloadTrigger = null;
+
+  function openDownloadModal(triggerEl) {
+    if (!downloadModal) return;
+    lastDownloadTrigger = triggerEl || document.activeElement;
+    downloadModal.hidden = false;
+    if (downloadModalClose) {
+      downloadModalClose.focus();
+    }
+  }
+
+  function closeDownloadModal() {
+    if (!downloadModal || downloadModal.hidden) return;
+    downloadModal.hidden = true;
+    if (lastDownloadTrigger && typeof lastDownloadTrigger.focus === 'function') {
+      lastDownloadTrigger.focus();
+    }
+    lastDownloadTrigger = null;
+  }
+
+  if (downloadModalClose) {
+    downloadModalClose.addEventListener('click', closeDownloadModal);
+  }
+  if (downloadModalDone) {
+    downloadModalDone.addEventListener('click', closeDownloadModal);
+  }
+  if (downloadModal) {
+    downloadModal.addEventListener('click', (e) => {
+      if (e.target === downloadModal) closeDownloadModal();
+    });
+  }
+
+  document.querySelectorAll('[data-download-zip]').forEach((link) => {
+    link.addEventListener('click', () => {
+      const src = link.getAttribute('data-download-zip') || 'page';
+      trackEvent('download_mac_zip', { location: src });
+      openDownloadModal(link);
+    });
+  });
 
   document.addEventListener('keydown', (e) => {
+    if (downloadModal && !downloadModal.hidden && e.key === 'Tab') {
+      const focusables = Array.from(
+        downloadModal.querySelectorAll('button:not(:disabled), a[href]')
+      );
+      if (focusables.length > 0) {
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    }
     if (e.key === 'Escape') {
+      if (downloadModal && !downloadModal.hidden) {
+        closeDownloadModal();
+        return;
+      }
       const pop = document.getElementById('sim-live-popover');
       const trig = document.getElementById('sim-popover-trigger');
       if (pop && !pop.hidden) {
@@ -2249,10 +2315,10 @@
   // 7. Brand-New 60fps Animated Product Onboarding Stage (#setup-stage-canvas)
   const stepData = [
     {
-      tag: 'ШАГ 01 · УСТАНОВКА',
+      tag: 'ШАГ 01 · УСТАНОВКА НА SEQUOIA И TAHOE',
       title: 'Перенесите Snowtop.app в Программы или запустите одну команду',
-      desc: 'Распакуйте скачанный архив и откройте Snowtop.app. В строке меню появится иконка погоды. Если macOS при первом ручном открытии спросит подтверждение для сборки без нотаризации, кликните правой кнопкой мыши по приложению и выберите «Открыть» (установка через команду Терминала снимает карантин сразу).',
-      pills: ['macOS 13+', 'Universal (M1-M4 и Intel)', '0 разрешений']
+      desc: 'Команда Терминала ставит Snowtop в /Applications, снимает карантин браузера и запускает утилиту за 5 секунд. При ручной установке из архива перетащите Snowtop.app в /Applications: если macOS Sequoia покажет окно «Файл „Snowtop“ не был открыт», нажмите «Готово», затем откройте Системные настройки → Конфиденциальность и безопасность → Открыть в любом случае.',
+      pills: ['macOS 13+ (Sequoia / Tahoe)', 'Автозапуск при входе', '0 разрешений']
     },
     {
       tag: 'ШАГ 02 · СЕЗОНЫ И ВЕТЕР',
@@ -2388,7 +2454,7 @@
       }
       drawRealMacIcon(sc, 'snowtop', tx + tw - 54, ty + 14, 38);
 
-      const cmdFull = 'curl -fsSL snowtop-chi.vercel.app/install.sh | sh';
+      const cmdFull = 'curl -fsSL snowtop-chi.vercel.app/install.sh | bash';
       sc.fillStyle = '#38BDF8';
       sc.font = '500 12.5px ui-monospace, SFMono-Regular, Menlo, monospace';
       sc.fillText('~ % ', tx + 22, ty + 62);
@@ -2397,7 +2463,7 @@
 
       if (cycle > 76) {
         sc.fillStyle = '#94A3B8';
-        sc.fillText('→ Установка Snowtop.app v1.2.0 (arm64 + x86_64) в /Applications...', tx + 22, ty + 94);
+        sc.fillText('→ Установка Snowtop.app v1.2.2 (arm64 + x86_64) в /Applications...', tx + 22, ty + 94);
       }
       if (installed) {
         sc.fillStyle = '#34D399';

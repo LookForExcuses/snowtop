@@ -220,6 +220,214 @@ struct TestRunner {
         expect(!UpdateManifestParser.shouldAutoPromptModal(defaults: defaults, version: "1.2.2", isCritical: true, now: 2000), "Cooldown suppresses duplicate modal right away")
         expect(UpdateManifestParser.shouldAutoPromptModal(defaults: defaults, version: "1.2.2", isCritical: true, now: 1000 + 4 * 3600 + 5), "Critical update re-prompts after 4 hours")
 
+        // 10. WindowServer click-through hit-testing (OverlayHitTesting)
+        let figFrame = CGRect(x: 400, y: 800, width: 120, height: 130)
+        let figCenter = CGPoint(x: 60, y: 26)
+        expect(
+            !OverlayHitTesting.shouldCaptureMouse(
+                dragging: false,
+                isEnabled: true,
+                isVisible: true,
+                cursorScreenPoint: CGPoint(x: 200, y: 500),
+                primaryScreenHeight: 982,
+                menuBarHeight: 33,
+                windowFrame: figFrame,
+                localCenter: figCenter,
+                radius: 26
+            ),
+            "Overlay stays ignoresMouseEvents=true when cursor is over other windows"
+        )
+        expect(
+            !OverlayHitTesting.shouldCaptureMouse(
+                dragging: false,
+                isEnabled: true,
+                isVisible: true,
+                cursorScreenPoint: CGPoint(x: 410, y: 910),
+                primaryScreenHeight: 982,
+                menuBarHeight: 33,
+                windowFrame: figFrame,
+                localCenter: figCenter,
+                radius: 26
+            ),
+            "Transparent margin inside figurine window passes clicks straight through"
+        )
+        expect(
+            OverlayHitTesting.shouldCaptureMouse(
+                dragging: false,
+                isEnabled: true,
+                isVisible: true,
+                cursorScreenPoint: CGPoint(x: 460, y: 826),
+                primaryScreenHeight: 982,
+                menuBarHeight: 33,
+                windowFrame: figFrame,
+                localCenter: figCenter,
+                radius: 26
+            ),
+            "Direct hover over shovel/snowman silhouette enables mouse capture"
+        )
+        expect(
+            !OverlayHitTesting.shouldCaptureMouse(
+                dragging: false,
+                isEnabled: true,
+                isVisible: true,
+                cursorScreenPoint: CGPoint(x: 460, y: 965),
+                primaryScreenHeight: 982,
+                menuBarHeight: 33,
+                windowFrame: CGRect(x: 400, y: 935, width: 120, height: 130),
+                localCenter: figCenter,
+                radius: 26
+            ),
+            "Cursor inside macOS menu bar (cgY < menuBarH) never gets intercepted"
+        )
+        expect(
+            OverlayHitTesting.shouldCaptureMouse(
+                dragging: true,
+                isEnabled: true,
+                isVisible: true,
+                cursorScreenPoint: CGPoint(x: 120, y: 300),
+                primaryScreenHeight: 982,
+                menuBarHeight: 33,
+                windowFrame: figFrame,
+                localCenter: figCenter,
+                radius: 26
+            ),
+            "Active drag keeps mouse capture until release"
+        )
+
+        // 11. AppInstallService path classifier & bundle relocation
+        let home = "/Users/tester"
+        expect(AppInstallService.classify(bundlePath: "/Applications/Snowtop.app", homeDirectory: home) == .applications, "/Applications classified as .applications")
+        expect(AppInstallService.classify(bundlePath: "/Users/tester/Applications/Snowtop.app", homeDirectory: home) == .applications, "~/Applications classified as .applications")
+        expect(AppInstallService.classify(bundlePath: "/Volumes/Snowtop/Snowtop.app", homeDirectory: home) == .diskImage, "/Volumes classified as .diskImage")
+        expect(AppInstallService.classify(bundlePath: "/private/var/folders/ab/cd/T/AppTranslocation/123/d/Snowtop.app", homeDirectory: home) == .translocated, "AppTranslocation classified as .translocated")
+        expect(AppInstallService.classify(bundlePath: "/private/var/folders/ab/cd/T/Snowtop.app", homeDirectory: home) == .translocated, "/private/var/folders classified as .translocated")
+        expect(AppInstallService.classify(bundlePath: "/Users/tester/Downloads/Snowtop.app", homeDirectory: home) == .downloadsOrTemp, "~/Downloads classified as .downloadsOrTemp")
+        expect(AppInstallService.classify(bundlePath: "/Users/tester/Desktop/Snowtop.app", homeDirectory: home) == .downloadsOrTemp, "~/Desktop classified as .downloadsOrTemp")
+        expect(AppInstallService.classify(bundlePath: "/tmp/Snowtop.app", homeDirectory: home) == .downloadsOrTemp, "/tmp classified as .downloadsOrTemp")
+        expect(AppInstallService.classify(bundlePath: "/Users/tester/dev/snowtop/snowtop-cli", homeDirectory: home) == .developmentOrCustom, "CLI binary without .app classified as .developmentOrCustom")
+        expect(AppInstallService.classify(bundlePath: "/Users/tester/dev/snowtop/dist/Snowtop.app", homeDirectory: home) == .developmentOrCustom, "Custom build dir .app classified as .developmentOrCustom")
+
+        expect(AppInstallService.shouldPromptMoveOnLaunch(location: .downloadsOrTemp), "Prompts move from ~/Downloads")
+        expect(AppInstallService.shouldPromptMoveOnLaunch(location: .translocated), "Prompts move from AppTranslocation")
+        expect(AppInstallService.shouldPromptMoveOnLaunch(location: .diskImage), "Prompts move from /Volumes")
+        expect(!AppInstallService.shouldPromptMoveOnLaunch(location: .applications), "Does not prompt when already in /Applications")
+        expect(!AppInstallService.shouldPromptMoveOnLaunch(location: .developmentOrCustom), "Does not prompt during CLI/unit test runs")
+        expect(AppInstallService.canOfferMoveToApplications(bundlePath: "/Users/tester/Downloads/Snowtop.app", homeDirectory: home), "Offers menu item when running outside /Applications")
+        expect(!AppInstallService.canOfferMoveToApplications(bundlePath: "/Applications/Snowtop.app", homeDirectory: home), "Hides move menu item when running inside /Applications")
+        expect(!AppInstallService.canOfferMoveToApplications(bundlePath: "/usr/local/bin/snowtop", homeDirectory: home), "Hides move menu item for non-bundle binary")
+
+        let fm = FileManager.default
+        let sandbox = fm.temporaryDirectory.appendingPathComponent("snowtop-install-test-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: sandbox) }
+        let fakeSrcApp = sandbox.appendingPathComponent("Downloads/Snowtop.app")
+        let fakeAppsDir = sandbox.appendingPathComponent("Applications")
+        let fakeHomeDir = sandbox.appendingPathComponent("Home")
+        try! fm.createDirectory(at: fakeSrcApp.appendingPathComponent("Contents/MacOS"), withIntermediateDirectories: true)
+        try! "binary".write(to: fakeSrcApp.appendingPathComponent("Contents/MacOS/snowtop"), atomically: true, encoding: .utf8)
+
+        let installedPrimary = try! AppInstallService.installBundleToApplications(
+            sourceBundlePath: fakeSrcApp.path,
+            applicationsDirectory: fakeAppsDir.path,
+            homeDirectory: fakeHomeDir.path,
+            runQuarantineClear: false
+        )
+        expect(installedPrimary == fakeAppsDir.appendingPathComponent("Snowtop.app").path, "Installs into primary /Applications when writable")
+        expect(fm.fileExists(atPath: "\(installedPrimary)/Contents/MacOS/snowtop"), "Copied binary exists in installed bundle")
+
+        // 12. LaunchAtLoginService (SMAppService primary + manual opt-out + injectable Plist fallback)
+        final class MockSMBackend: LaunchAtLoginBackend {
+            var isRegistered = false
+            var shouldFail = false
+            var registerCalls = 0
+            var unregisterCalls = 0
+            func register() throws {
+                registerCalls += 1
+                if shouldFail { throw NSError(domain: "MockSM", code: -1) }
+                isRegistered = true
+            }
+            func unregister() throws {
+                unregisterCalls += 1
+                if shouldFail { throw NSError(domain: "MockSM", code: -2) }
+                isRegistered = false
+            }
+        }
+
+        let loginSuite = "dev.lookforexcuses.snowtop.login.\(UUID().uuidString)"
+        let loginDefaults = UserDefaults(suiteName: loginSuite)!
+        defer { loginDefaults.removePersistentDomain(forName: loginSuite) }
+
+        let mockSM = MockSMBackend()
+        let loginSvc = LaunchAtLoginService(defaults: loginDefaults, primaryBackend: mockSM, fallbackBackend: nil)
+
+        // Launching from ~/Downloads must NOT auto-register temporary path
+        loginSvc.configureOnLaunchIfNeeded(location: .downloadsOrTemp)
+        expect(!loginSvc.isEnabled && !loginSvc.isConfigured && mockSM.registerCalls == 0, "Temporary launch does not register temporary path in SMAppService")
+
+        // First launch from /Applications auto-enables Launch at Login
+        loginSvc.configureOnLaunchIfNeeded(location: .applications)
+        expect(loginSvc.isEnabled && loginSvc.isConfigured && mockSM.registerCalls == 1, "First launch from /Applications auto-enables Launch at Login")
+        expect(loginDefaults.bool(forKey: LaunchAtLoginService.configuredKey) && loginDefaults.bool(forKey: LaunchAtLoginService.enabledKey), "UserDefaults records launchAtLoginConfigured=true & launchAtLoginEnabled=true")
+
+        // User manually disables Launch at Login -> choice respected on next launch
+        expect(loginSvc.setEnabled(false), "Manual disable succeeds")
+        expect(!loginSvc.isEnabled && loginDefaults.bool(forKey: LaunchAtLoginService.configuredKey) && !loginDefaults.bool(forKey: LaunchAtLoginService.enabledKey), "Manual disable persisted")
+        let callsBeforeRestart = mockSM.registerCalls
+        loginSvc.configureOnLaunchIfNeeded(location: .applications)
+        expect(!loginSvc.isEnabled && mockSM.registerCalls == callsBeforeRestart, "Subsequent launch respects user opt-out and does not re-enable")
+
+        // Injectable Plist fallback backend test (strictly inside sandbox temp dir, never ~/Library/LaunchAgents)
+        let plistDir = sandbox.appendingPathComponent("TestLaunchAgents")
+        let plistBackend = PlistLaunchAgentBackend(directoryURL: plistDir, label: "dev.lookforexcuses.snowtop.test", executablePath: "/Applications/Snowtop.app/Contents/MacOS/snowtop")
+        let failingSM = MockSMBackend()
+        failingSM.shouldFail = true
+        let fallbackSvc = LaunchAtLoginService(defaults: loginDefaults, primaryBackend: failingSM, fallbackBackend: plistBackend)
+        expect(fallbackSvc.setEnabled(true) && fallbackSvc.isEnabled && fm.fileExists(atPath: plistBackend.plistURL.path), "Injectable Plist fallback creates LaunchAgent plist in test directory when primary throws")
+        expect(fallbackSvc.setEnabled(false) && !fallbackSvc.isEnabled && !fm.fileExists(atPath: plistBackend.plistURL.path), "Disabling removes fallback plist cleanly")
+
+        // 13. Web & README integrity: zero em-dashes (\u2014) and matching SHA-256 of dist/Snowtop-1.2.2.zip
+        let repoRoot = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        let textFilesToCheck = [
+            "README.md",
+            "install.sh",
+            "web/index.html",
+            "web/app.js",
+            "web/styles.css",
+            "web/releases.json"
+        ]
+        for rel in textFilesToCheck {
+            let fileURL = repoRoot.appendingPathComponent(rel)
+            if fm.fileExists(atPath: fileURL.path) {
+                let content = (try? String(contentsOf: fileURL, encoding: .utf8)) ?? ""
+                expect(!content.contains("\u{2014}"), "\(rel) contains forbidden em-dash (\\u2014)")
+            }
+        }
+
+        let distZip = repoRoot.appendingPathComponent("dist/Snowtop-1.2.2.zip")
+        let webZip = repoRoot.appendingPathComponent("web/downloads/Snowtop-1.2.2.zip")
+        if fm.fileExists(atPath: distZip.path) && fm.fileExists(atPath: webZip.path) {
+            func sha256Hex(_ url: URL) -> String {
+                let p = Process()
+                let out = Pipe()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/shasum")
+                p.arguments = ["-a", "256", url.path]
+                p.standardOutput = out
+                try! p.run()
+                p.waitUntilExit()
+                let s = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+                return s.split(separator: " ").first.map(String.init) ?? ""
+            }
+            let distHash = sha256Hex(distZip)
+            let webHash = sha256Hex(webZip)
+            expect(!distHash.isEmpty && distHash == webHash, "dist/Snowtop-1.2.2.zip and web/downloads/Snowtop-1.2.2.zip have identical SHA-256 (\(distHash))")
+
+            let indexHTML = try! String(contentsOf: repoRoot.appendingPathComponent("web/index.html"), encoding: .utf8)
+            let releasesJSON = try! String(contentsOf: repoRoot.appendingPathComponent("web/releases.json"), encoding: .utf8)
+            let readmeMD = try! String(contentsOf: repoRoot.appendingPathComponent("README.md"), encoding: .utf8)
+            expect(indexHTML.contains(distHash), "web/index.html displays exact SHA-256 of Snowtop-1.2.2.zip")
+            expect(releasesJSON.contains(distHash), "web/releases.json records exact SHA-256 of Snowtop-1.2.2.zip")
+            expect(readmeMD.contains(distHash), "README.md documents exact SHA-256 of Snowtop-1.2.2.zip")
+        }
+
         print("ALL TESTS PASSED")
     }
 }
