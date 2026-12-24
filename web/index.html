@@ -24,7 +24,7 @@
       <a class="brand" href="#top">
         <img src="/icon.svg" alt="" width="28" height="28" aria-hidden="true">
         <span class="brand-name">Snowtop</span>
-        <span class="brand-ver">1.2.2</span>
+        <span class="brand-ver">1.3.0</span>
       </a>
 
       <nav class="nav-links" aria-label="Основная навигация">
@@ -83,7 +83,7 @@
           <div class="hero-copy">
             <h1>Снег, дождь, осень и пустыня на окнах macOS.</h1>
             <p class="hero-sub">
-              Нативная утилита для строки меню Mac. Укладывает сугробы, дождевые лужи, листву и барханы на верхние кромки открытых окон и капсулу Dock, пропускает все клики мыши и слушается угла ветра.
+              Нативная утилита для строки меню Mac. Объёмные сугробы, лужи, листва и барханы на окнах и Dock, живой котёнок с реакцией на курсор, кастомайзер с 12 шапками, автономный снегоуборщик и броски снежков без перехвата кликов.
             </p>
           </div>
 
@@ -94,7 +94,7 @@
                   <path fill="currentColor" d="M11.6 8.5c0-1.6 1.3-2.4 1.4-2.5-.8-1.1-2-1.3-2.4-1.3-1-.1-2 .6-2.5.6s-1.3-.6-2.2-.6c-1.1 0-2.2.7-2.8 1.7-1.2 2.1-.3 5.2.8 6.8.6.8 1.2 1.7 2.1 1.7.8 0 1.2-.5 2.2-.5s1.3.5 2.2.5c.9 0 1.5-.8 2.1-1.6.7-1 .9-1.9 1-2-.1 0-1.9-.7-1.9-2.8ZM9.9 3.4c.5-.6.8-1.4.7-2.2-.7 0-1.6.5-2.1 1.1-.4.5-.8 1.3-.7 2.1.8.1 1.6-.4 2.1-1Z"/>
                 </svg>
                 <span>Скачать для Mac</span>
-                <small class="cta-meta">v1.2.2 · .zip</small>
+                <small class="cta-meta">v1.3.0 · .zip</small>
               </a>
 
               <a class="ghost-action-btn" href="#film">
@@ -237,7 +237,7 @@
               <div class="sp-head">
                 <img src="/icon.svg" alt="" width="30" height="30" aria-hidden="true">
                 <div class="sp-head-text">
-                  <div class="sp-title-line"><strong>Snowtop</strong> <span>v1.2.2</span></div>
+                  <div class="sp-title-line"><strong>Snowtop</strong> <span>v1.3.0</span></div>
                   <span id="sp-status-line">Снег идёт поверх окон</span>
                 </div>
                 <button type="button" class="sp-switch is-on" id="sp-toggle-enabled" role="switch" aria-checked="true" aria-label="Включить или поставить погоду на паузу">
@@ -300,6 +300,14 @@
                   <label class="sp-check-row" for="sp-chk-snowman">
                     <span id="sp-lbl-mascot">Маленький снеговичок</span>
                     <input type="checkbox" id="sp-chk-snowman" checked>
+                  </label>
+                  <label class="sp-check-row" for="sp-chk-pet">
+                    <span>Котёнок (следит за мышкой)</span>
+                    <input type="checkbox" id="sp-chk-pet" checked>
+                  </label>
+                  <label class="sp-check-row" for="sp-chk-cleaner">
+                    <span>Авто-уборщик и снежки</span>
+                    <input type="checkbox" id="sp-chk-cleaner" checked>
                   </label>
                 </div>
 
@@ -402,8 +410,8 @@
       <div class="container">
         <div class="film-header-row">
           <div>
-            <h2>Двадцать четыре секунды в реальном времени.</h2>
-            <p>Запись работы всех четырёх сезонов, изменения наклона ветра и щита исключений поверх рабочих окон.</p>
+            <h2>Двадцать четыре секунды в реальном времени (v1.3.0).</h2>
+            <p>Котёнок в шапке Санты, жёлтый мини-снегоуборщик, четыре сезона, кастомайзер, наклон ветра и щит исключений поверх рабочих окон.</p>
           </div>
           <div class="film-controls-bar">
             <button type="button" class="ghost-action-btn" id="film-sound-btn" aria-pressed="false">
@@ -470,7 +478,7 @@
               <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
                 <path fill="currentColor" d="M11.6 8.5c0-1.6 1.3-2.4 1.4-2.5-.8-1.1-2-1.3-2.4-1.3-1-.1-2 .6-2.5.6s-1.3-.6-2.2-.6c-1.1 0-2.2.7-2.8 1.7-1.2 2.1-.3 5.2.8 6.8.6.8 1.2 1.7 2.1 1.7.8 0 1.2-.5 2.2-.5s1.3.5 2.2.5c.9 0 1.5-.8 2.1-1.6.7-1 .9-1.9 1-2-.1 0-1.9-.7-1.9-2.8ZM9.9 3.4c.5-.6.8-1.4.7-2.2-.7 0-1.6.5-2.1 1.1-.4.5-.8 1.3-.7 2.1.8.1 1.6-.4 2.1-1Z"/>
               </svg>
-              <span>Скачать Snowtop 1.2.2 (.zip)</span>
+              <span>Скачать Snowtop 1.3.0 (.zip)</span>
             </a>
 
             <button type="button" class="cli-copy-bar is-compact" id="setup-copy-cli" aria-label="Скопировать команду установки для Терминала">
@@ -502,8 +510,8 @@
             <button type="button" role="tab" class="mac-keycap" id="step-tab-3" aria-selected="false" aria-controls="step-stage-panel" data-step="2">
               <span class="key-num">03</span>
               <span class="key-body">
-                <strong>Фигурки и капсула Dock</strong>
-                <small>Зонтик, ёжик, кактус, снеговик и скруглённый Dock</small>
+                <strong>Питомцы, кастомайзер и Dock</strong>
+                <small>Котёнок (6 пород), 12 шапок, авто-уборщик, снежки и скруглённый Dock</small>
               </span>
             </button>
 
@@ -523,7 +531,7 @@
               id="setup-stage-canvas"
               width="720"
               height="310"
-              aria-label="Живая демонстрация установки, сезонов, фигурок и исключений Snowtop v1.2.2"
+              aria-label="Живая демонстрация установки, сезонов, фигурок и исключений Snowtop v1.3.0"
             ></canvas>
           </div>
 
@@ -552,7 +560,7 @@
         <span>Открытая утилита для macOS (MIT). Автор: <a href="https://github.com/LookForExcuses" target="_blank" rel="noopener noreferrer">Oleg Gaponov</a>.</span>
       </div>
       <div class="footer-right">
-        <a href="/api/download?src=footer" data-download-zip="footer">Скачать v1.2.2 (.zip)</a>
+        <a href="/api/download?src=footer" data-download-zip="footer">Скачать v1.3.0 (.zip)</a>
         <a href="/stats">Статистика</a>
         <a href="https://t.me/aidevsecopsbot" target="_blank" rel="noopener noreferrer">Telegram</a>
         <a href="https://x.com/ViceBuilder" target="_blank" rel="noopener noreferrer">X (@ViceBuilder)</a>
@@ -566,8 +574,8 @@
     <div class="install-modal" role="dialog" aria-modal="true" aria-labelledby="download-modal-title">
       <div class="im-head">
         <div class="im-head-copy">
-          <span class="im-kicker">SNOWTOP 1.2.2 · MACOS SEQUOIA И TAHOE</span>
-          <h2 id="download-modal-title">Загрузка Snowtop-1.2.2.zip началась</h2>
+          <span class="im-kicker">SNOWTOP 1.3.0 · MACOS SEQUOIA И TAHOE</span>
+          <h2 id="download-modal-title">Загрузка Snowtop-1.3.0.zip началась</h2>
           <p>В macOS 15 Sequoia+ Apple убрала старый запуск правым кликом для архивов из браузера. Выберите удобный способ первого запуска:</p>
         </div>
         <button type="button" class="im-close-btn" id="download-modal-close" aria-label="Закрыть окно инструкции">
@@ -602,7 +610,7 @@
         <section class="im-method" aria-label="Способ 2: запуск скачанного архива">
           <div class="im-method-title">
             <h3>Способ 2. Для скачанного через браузер архива</h3>
-            <span class="im-method-tag">Snowtop-1.2.2.zip</span>
+            <span class="im-method-tag">Snowtop-1.3.0.zip</span>
           </div>
           <ol class="im-steps">
             <li>Перетащите <strong>Snowtop.app</strong> в папку <strong>/Applications</strong> («Программы»), чтобы утилита не пропала после перезагрузки Mac.</li>
@@ -626,13 +634,13 @@
           </button>
 
           <div class="im-sha-box">
-            <span class="im-sha-label">SHA-256 архива Snowtop-1.2.2.zip</span>
-            <code class="im-sha-value" id="modal-sha256">8f0017e0b578e15fce5384c0df6fa3f62837ce0bde6d005ee8593b873bdb2dc4</code>
+            <span class="im-sha-label">SHA-256 архива Snowtop-1.3.0.zip</span>
+            <code class="im-sha-value" id="modal-sha256">8a18a09f0e073453d0967583a2516008685c51e459424f9a33b9da206fad6d98</code>
           </div>
         </section>
 
         <div class="im-foot">
-          <a class="im-direct-link" href="/downloads/Snowtop-1.2.2.zip" download="Snowtop-1.2.2.zip">Если загрузка не началась, скачать Snowtop-1.2.2.zip напрямую</a>
+          <a class="im-direct-link" href="/downloads/Snowtop-1.3.0.zip" download="Snowtop-1.3.0.zip">Если загрузка не началась, скачать Snowtop-1.3.0.zip напрямую</a>
           <button type="button" class="ghost-action-btn" id="download-modal-done">Готово</button>
         </div>
       </div>

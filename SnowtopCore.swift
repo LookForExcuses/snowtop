@@ -146,6 +146,247 @@ public enum WeatherTheme: String, CaseIterable, Codable, Identifiable {
         case .desert: return 0.92
         }
     }
+
+    public var throwActionTitle: String {
+        switch self {
+        case .snow: return "Бросить снежок"
+        case .rain: return "Капля-плюх"
+        case .autumn: return "Вихрь листвы"
+        case .desert: return "Песчаный шар"
+        }
+    }
+
+    public var throwActionSymbol: String {
+        switch self {
+        case .snow: return "circle.fill"
+        case .rain: return "drop.fill"
+        case .autumn: return "leaf.fill"
+        case .desert: return "aqi.medium"
+        }
+    }
+}
+
+public enum MascotHat: String, CaseIterable, Codable, Identifiable {
+    case none = "none"
+    case topHat = "topHat"
+    case santaHat = "santaHat"
+    case bobbleHat = "bobbleHat"
+    case crown = "crown"
+    case ushanka = "ushanka"
+    case elfHat = "elfHat"
+    case antlers = "antlers"
+    case headphones = "headphones"
+    case cap = "cap"
+    case viking = "viking"
+    case pirateHat = "pirateHat"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .none: return "Без шапки"
+        case .topHat: return "Цилиндр"
+        case .santaHat: return "Санта"
+        case .bobbleHat: return "Помпон"
+        case .crown: return "Корона"
+        case .ushanka: return "Ушанка"
+        case .elfHat: return "Эльф"
+        case .antlers: return "Рожки"
+        case .headphones: return "Наушники"
+        case .cap: return "Кепка"
+        case .viking: return "Викинг"
+        case .pirateHat: return "Пират"
+        }
+    }
+}
+
+public enum MascotFace: String, CaseIterable, Codable, Identifiable {
+    case classic = "classic"
+    case happy = "happy"
+    case cool = "cool"
+    case sleepy = "sleepy"
+    case blush = "blush"
+    case mustache = "mustache"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .classic: return "Классика"
+        case .happy: return "Радость"
+        case .cool: return "Авиаторы"
+        case .sleepy: return "Сонный"
+        case .blush: return "Румянец"
+        case .mustache: return "Усы"
+        }
+    }
+}
+
+public enum MascotAccessory: String, CaseIterable, Codable, Identifiable {
+    case redScarf = "redScarf"
+    case blueScarf = "blueScarf"
+    case stripedScarf = "stripedScarf"
+    case bowtie = "bowtie"
+    case goldChain = "goldChain"
+    case flower = "flower"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .redScarf: return "Красный"
+        case .blueScarf: return "Синий"
+        case .stripedScarf: return "Полосатый"
+        case .bowtie: return "Бабочка"
+        case .goldChain: return "Цепь"
+        case .flower: return "Цветок"
+        }
+    }
+}
+
+public enum UmbrellaSkin: String, CaseIterable, Codable, Identifiable {
+    case skyGold = "skyGold"
+    case berryRose = "berryRose"
+    case mintGlass = "mintGlass"
+    case sunset = "sunset"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .skyGold: return "Небо"
+        case .berryRose: return "Ягода"
+        case .mintGlass: return "Мята"
+        case .sunset: return "Закат"
+        }
+    }
+}
+
+public enum CatBreed: String, CaseIterable, Codable, Identifiable {
+    case black = "black"
+    case ginger = "ginger"
+    case white = "white"
+    case calico = "calico"
+    case siamese = "siamese"
+    case tuxedo = "tuxedo"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .black: return "Чёрный"
+        case .ginger: return "Рыжий"
+        case .white: return "Снежный"
+        case .calico: return "Трёхцвет."
+        case .siamese: return "Сиамский"
+        case .tuxedo: return "Смокинг"
+        }
+    }
+}
+
+public enum SnowmanBody: String, CaseIterable, Codable, Identifiable {
+    case classic = "classic"
+    case icy = "icy"
+    case golden = "golden"
+    case gingerbread = "gingerbread"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .classic: return "Снежный"
+        case .icy: return "Ледяной"
+        case .golden: return "Золотой"
+        case .gingerbread: return "Пряник"
+        }
+    }
+}
+
+public struct MascotStyle: Codable, Equatable, Hashable {
+    public var hat: MascotHat
+    public var face: MascotFace
+    public var accessory: MascotAccessory
+    public var umbrellaSkin: UmbrellaSkin
+    public var catBreed: CatBreed
+    public var snowmanBody: SnowmanBody
+
+    public init(
+        hat: MascotHat = .topHat,
+        face: MascotFace = .classic,
+        accessory: MascotAccessory = .redScarf,
+        umbrellaSkin: UmbrellaSkin = .skyGold,
+        catBreed: CatBreed = .black,
+        snowmanBody: SnowmanBody = .classic
+    ) {
+        self.hat = hat
+        self.face = face
+        self.accessory = accessory
+        self.umbrellaSkin = umbrellaSkin
+        self.catBreed = catBreed
+        self.snowmanBody = snowmanBody
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case hat, face, accessory, umbrellaSkin, catBreed, snowmanBody
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        hat = try c.decodeIfPresent(MascotHat.self, forKey: .hat) ?? .topHat
+        face = try c.decodeIfPresent(MascotFace.self, forKey: .face) ?? .classic
+        accessory = try c.decodeIfPresent(MascotAccessory.self, forKey: .accessory) ?? .redScarf
+        umbrellaSkin = try c.decodeIfPresent(UmbrellaSkin.self, forKey: .umbrellaSkin) ?? .skyGold
+        catBreed = try c.decodeIfPresent(CatBreed.self, forKey: .catBreed) ?? .black
+        snowmanBody = try c.decodeIfPresent(SnowmanBody.self, forKey: .snowmanBody) ?? .classic
+    }
+
+    public static let customizerHeadlines: [String] = [
+        "Стиль на все 100.",
+        "Выглядит свежо.",
+        "Он не сможет отказать.",
+        "Снеговик одобряет.",
+        "Зима в тренде."
+    ]
+
+    public func makeShareURL(theme: WeatherTheme, showPet: Bool) -> URL? {
+        var comps = URLComponents()
+        comps.scheme = "snowtop"
+        comps.host = "pet"
+        comps.queryItems = [
+            URLQueryItem(name: "v", value: "1"),
+            URLQueryItem(name: "t", value: theme.rawValue),
+            URLQueryItem(name: "h", value: hat.rawValue),
+            URLQueryItem(name: "f", value: face.rawValue),
+            URLQueryItem(name: "a", value: accessory.rawValue),
+            URLQueryItem(name: "u", value: umbrellaSkin.rawValue),
+            URLQueryItem(name: "b", value: catBreed.rawValue),
+            URLQueryItem(name: "s", value: snowmanBody.rawValue),
+            URLQueryItem(name: "p", value: showPet ? "1" : "0")
+        ]
+        return comps.url
+    }
+
+    public static func decodeShareURL(_ url: URL) -> (theme: WeatherTheme?, style: MascotStyle, showPet: Bool?)? {
+        guard url.scheme?.lowercased() == "snowtop",
+              let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let items = comps.queryItems else {
+            return nil
+        }
+        var map: [String: String] = [:]
+        for item in items {
+            if let v = item.value { map[item.name] = v }
+        }
+        var style = MascotStyle()
+        if let rawH = map["h"], let h = MascotHat(rawValue: rawH) { style.hat = h }
+        if let rawF = map["f"], let f = MascotFace(rawValue: rawF) { style.face = f }
+        if let rawA = map["a"], let a = MascotAccessory(rawValue: rawA) { style.accessory = a }
+        if let rawU = map["u"], let u = UmbrellaSkin(rawValue: rawU) { style.umbrellaSkin = u }
+        if let rawB = map["b"], let b = CatBreed(rawValue: rawB) { style.catBreed = b }
+        if let rawS = map["s"], let s = SnowmanBody(rawValue: rawS) { style.snowmanBody = s }
+        let theme = map["t"].flatMap { WeatherTheme(rawValue: $0) }
+        let pet: Bool? = map["p"].map { $0 != "0" }
+        return (theme, style, pet)
+    }
 }
 
 public enum WeatherDirectionPreset: String, CaseIterable, Identifiable {
@@ -231,6 +472,25 @@ public final class SnowPreferences: ObservableObject {
     @Published public var dockSnow: Bool {
         didSet { defaults.set(dockSnow, forKey: "snow.dockSnow") }
     }
+    @Published public var showPet: Bool {
+        didSet { defaults.set(showPet, forKey: "snow.showPet") }
+    }
+    @Published public var autoCleaner: Bool {
+        didSet { defaults.set(autoCleaner, forKey: "snow.autoCleaner") }
+    }
+    @Published public var liveEvents: Bool {
+        didSet { defaults.set(liveEvents, forKey: "snow.liveEvents") }
+    }
+    @Published public var soundEnabled: Bool {
+        didSet { defaults.set(soundEnabled, forKey: "snow.soundEnabled") }
+    }
+    @Published public var mascotStyle: MascotStyle {
+        didSet {
+            if let data = try? JSONEncoder().encode(mascotStyle) {
+                defaults.set(data, forKey: "snow.mascotStyle")
+            }
+        }
+    }
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -252,6 +512,16 @@ public final class SnowPreferences: ObservableObject {
         self.showShovel = defaults.object(forKey: "snow.showShovel") as? Bool ?? true
         self.showSnowman = defaults.object(forKey: "snow.showSnowman") as? Bool ?? true
         self.dockSnow = defaults.object(forKey: "snow.dockSnow") as? Bool ?? true
+        self.showPet = defaults.object(forKey: "snow.showPet") as? Bool ?? true
+        self.autoCleaner = defaults.object(forKey: "snow.autoCleaner") as? Bool ?? true
+        self.liveEvents = defaults.object(forKey: "snow.liveEvents") as? Bool ?? true
+        self.soundEnabled = defaults.object(forKey: "snow.soundEnabled") as? Bool ?? true
+        if let data = defaults.data(forKey: "snow.mascotStyle"),
+           let decoded = try? JSONDecoder().decode(MascotStyle.self, from: data) {
+            self.mascotStyle = decoded
+        } else {
+            self.mascotStyle = MascotStyle()
+        }
     }
 
     public var activeDirectionPreset: WeatherDirectionPreset? {
@@ -287,6 +557,11 @@ public final class SnowPreferences: ObservableObject {
         showShovel = true
         showSnowman = true
         dockSnow = true
+        showPet = true
+        autoCleaner = true
+        liveEvents = true
+        soundEnabled = true
+        mascotStyle = MascotStyle()
     }
 }
 
@@ -1138,7 +1413,7 @@ public final class LaunchAtLoginService {
             }
         }
 
-        let nowActive = enabled ? (isEnabled || applied) : isEnabled
+    let nowActive = enabled ? (isEnabled || applied) : isEnabled
         defaults.set(true, forKey: Self.configuredKey)
         defaults.set(enabled ? nowActive : false, forKey: Self.enabledKey)
         return applied
@@ -1165,4 +1440,64 @@ public final class LaunchAtLoginService {
             _ = setEnabled(true)
         }
     }
+}
+
+// MARK: - Desktop Pet Eye-Tracking & Snowball Bounce Math (v1.3)
+
+/// Computes clamped pupil offset in AppKit/CG coordinates (`dy` positive = upward in AppKit,
+/// or screen-space delta when both points share the same coordinate space).
+public func eyeLookOffset(
+    petPoint: CGPoint,
+    cursorPoint: CGPoint,
+    maxOffset: CGFloat = 1.8,
+    deadZone: CGFloat = 120.0
+) -> CGVector {
+    let dx = cursorPoint.x - petPoint.x
+    let dy = cursorPoint.y - petPoint.y
+    let dist = hypot(dx, dy)
+    guard dist > 0.5 else { return .zero }
+    let strength = min(1.0, dist / max(1.0, deadZone))
+    let mag = maxOffset * strength
+    return CGVector(dx: (dx / dist) * mag, dy: (dy / dist) * mag)
+}
+
+/// Evaluates whether a falling snowball hits the top drift surface of a window and returns the bounce impulse.
+public func snowballSurfaceImpact(
+    prevY: CGFloat,
+    currY: CGFloat,
+    ballX: CGFloat,
+    windowRect: CGRect,
+    pileAtX: CGFloat,
+    menuBarH: CGFloat,
+    isDock: Bool
+) -> CGFloat? {
+    guard ballX > windowRect.minX + 6 && ballX < windowRect.maxX - 6 else { return nil }
+    let ix = Int(ballX - windowRect.minX)
+    let span = driftVerticalSpan(
+        windowTop: windowRect.minY,
+        menuBarH: menuBarH,
+        ix: ix,
+        width: max(2, Int(windowRect.width)),
+        pileHeight: pileAtX,
+        isDock: isDock
+    )
+    let surfY = max(menuBarH, span.upperY)
+    if prevY <= surfY + 2 && currY >= surfY - 1 {
+        return surfY
+    }
+    return nil
+}
+
+/// Computes parabolic arc point when the desktop pet leaps from one window roof to another (`progress` in 0...1).
+public func petJumpPoint(
+    from start: CGPoint,
+    to end: CGPoint,
+    progress: CGFloat,
+    arcHeight: CGFloat = 46.0
+) -> CGPoint {
+    let t = min(1.0, max(0.0, progress))
+    let x = start.x + (end.x - start.x) * t
+    let linearY = start.y + (end.y - start.y) * t
+    let lift = 4.0 * arcHeight * t * (1.0 - t)
+    return CGPoint(x: x, y: linearY - lift)
 }

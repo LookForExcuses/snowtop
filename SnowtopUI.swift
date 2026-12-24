@@ -105,6 +105,11 @@ final class PopoverViewModel: ObservableObject {
     var onClearSnow: (() -> Void)?
     var onResetShovel: (() -> Void)?
     var onResetSnowman: (() -> Void)?
+    var onResetPet: (() -> Void)?
+    var onOpenCustomizer: (() -> Void)?
+    var onThrowSnowball: (() -> Void)?
+    var onSpawnSnowmanPair: (() -> Void)?
+    var onTriggerLiveEvent: (() -> Void)?
     var onHidePopover: (() -> Void)?
     var onShowPopover: (() -> Void)?
     var onMoveToApplications: (() -> Void)?
@@ -272,7 +277,7 @@ struct SnowtopPopoverView: View {
     }
 
     private var popoverHeight: CGFloat {
-        var h: CGFloat = 598
+        var h: CGFloat = 708
         if updateStore.availableUpdate != nil { h += 74 }
         if vm.canMoveToApplications { h += 58 }
         return h
@@ -504,15 +509,64 @@ struct SnowtopPopoverView: View {
             Divider()
 
             // 4. Seasonal Props & Dock Toggles
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 6) {
                 Toggle(th.dockToggleTitle, isOn: $prefs.dockSnow)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: 11.5, weight: .medium))
 
                 Toggle(th.toolToggleTitle, isOn: $prefs.showShovel)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: 11.5, weight: .medium))
 
                 Toggle(th.mascotToggleTitle, isOn: $prefs.showSnowman)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: 11.5, weight: .medium))
+
+                Toggle("Котёнок-питомец (следит за мышкой)", isOn: $prefs.showPet)
+                    .font(.system(size: 11.5, weight: .medium))
+
+                HStack(spacing: 10) {
+                    Toggle("Авто-уборщик", isOn: $prefs.autoCleaner)
+                        .font(.system(size: 11.5, weight: .medium))
+                    Spacer(minLength: 4)
+                    Toggle("События", isOn: $prefs.liveEvents)
+                        .font(.system(size: 11.5, weight: .medium))
+                    Spacer(minLength: 4)
+                    Toggle("Звуки", isOn: $prefs.soundEnabled)
+                        .font(.system(size: 11.5, weight: .medium))
+                }
+            }
+
+            HStack(spacing: 5) {
+                Button {
+                    vm.onOpenCustomizer?()
+                } label: {
+                    Label("Стиль", systemImage: "sparkles")
+                        .frame(maxWidth: .infinity)
+                }
+                .controlSize(.small)
+
+                Button {
+                    vm.onThrowSnowball?()
+                } label: {
+                    Label(th.throwActionTitle, systemImage: th.throwActionSymbol)
+                        .frame(maxWidth: .infinity)
+                }
+                .controlSize(.small)
+                .help("Option (⌥) + клик в любом месте экрана")
+
+                Button {
+                    vm.onSpawnSnowmanPair?()
+                } label: {
+                    Label("Снеговик+", systemImage: "figure.stand")
+                }
+                .controlSize(.small)
+                .help("Сбросить пару снежков для сборки снеговика (или Option + Shift + клик)")
+
+                Button {
+                    vm.onTriggerLiveEvent?()
+                } label: {
+                    Image(systemName: "wand.and.stars")
+                }
+                .controlSize(.small)
+                .help("Запустить живое событие (Санта / Йети / Эльфы / Кораблик)")
             }
 
             HStack(spacing: 8) {
@@ -528,8 +582,10 @@ struct SnowtopPopoverView: View {
                 Button {
                     prefs.showShovel = true
                     prefs.showSnowman = true
+                    prefs.showPet = true
                     vm.onResetShovel?()
                     vm.onResetSnowman?()
+                    vm.onResetPet?()
                 } label: {
                     Label("Вернуть фигурки", systemImage: "arrow.uturn.backward")
                         .frame(maxWidth: .infinity)

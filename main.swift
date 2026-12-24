@@ -19,6 +19,7 @@ struct Flake {
     var spin: CGFloat = 0
     var spinSpeed: CGFloat = 0
     var variant: Int = 0
+    var depth: Int = 1
 }
 
 struct BurstParticle {
@@ -307,36 +308,41 @@ func isFlakeOverExcludedFrontWindow(_ pt: CGPoint) -> Bool {
 }
 
 func makeParticle(x: CGFloat, y: CGFloat, theme: WeatherTheme) -> Flake {
+    let roll = Int.random(in: 0..<10)
+    let depth = roll < 3 ? 0 : (roll < 8 ? 1 : 2)
+    let depthScale: CGFloat = depth == 0 ? 0.72 : (depth == 1 ? 1.0 : 1.24)
     switch theme {
     case .snow:
-        let r = CGFloat.random(in: 1.2...3.6)
-        return Flake(x: x, y: y, vy: 0.6 + r * 0.35, r: r, ph: .random(in: 0...6.28), sw: .random(in: 0.2...0.7))
+        let r = CGFloat.random(in: 1.1...3.4) * depthScale
+        return Flake(x: x, y: y, vy: (0.55 + r * 0.32) * depthScale, r: r, ph: .random(in: 0...6.28), sw: .random(in: 0.2...0.7), depth: depth)
     case .rain:
-        let r = CGFloat.random(in: 1.0...2.2)
-        return Flake(x: x, y: y, vy: 8.2 + r * 2.6, r: r, ph: .random(in: 0...6.28), sw: 0.05)
+        let r = CGFloat.random(in: 0.95...2.1) * (depth == 0 ? 0.8 : (depth == 1 ? 1.0 : 1.18))
+        return Flake(x: x, y: y, vy: (8.0 + r * 2.5) * depthScale, r: r, ph: .random(in: 0...6.28), sw: 0.05, depth: depth)
     case .autumn:
-        let r = CGFloat.random(in: 3.4...5.5)
+        let r = CGFloat.random(in: 3.3...5.3) * (depth == 0 ? 0.82 : (depth == 1 ? 1.0 : 1.16))
         return Flake(
             x: x,
             y: y,
-            vy: 0.78 + r * 0.15,
+            vy: (0.76 + r * 0.15) * depthScale,
             r: r,
             ph: .random(in: 0...6.28),
             sw: .random(in: 0.45...1.05),
             spin: .random(in: 0...6.28),
             spinSpeed: .random(in: -0.07...0.07),
-            variant: Int.random(in: 0..<autumnPalette.count)
+            variant: Int.random(in: 0..<autumnPalette.count),
+            depth: depth
         )
     case .desert:
-        let r = CGFloat.random(in: 1.0...2.5)
+        let r = CGFloat.random(in: 0.95...2.4) * depthScale
         return Flake(
             x: x,
             y: y,
-            vy: 1.35 + r * 0.48,
+            vy: (1.30 + r * 0.45) * depthScale,
             r: r,
             ph: .random(in: 0...6.28),
             sw: .random(in: 0.25...0.75),
-            variant: Int.random(in: 0..<sandPalette.count)
+            variant: Int.random(in: 0..<sandPalette.count),
+            depth: depth
         )
     }
 }
@@ -687,6 +693,8 @@ func step(_ bounds: CGRect) {
             }
         }
     }
+
+    stepExtraEffects(bounds, theme: theme)
 }
 
 enum Updater {
@@ -1232,9 +1240,12 @@ let snowmanBase = CGPoint(x: 45, y: 12)
 final class SnowmanView: NSView {
     var onGrab: (() -> Void)?
     var onRelease: (() -> Void)?
+    var onTap: (() -> Void)?
     var dragOffset = CGPoint.zero
+    var downScreenPoint = CGPoint.zero
     var bounceOffset: CGFloat = 0
     var animTick: CGFloat = 0
+    var pupilOffset: CGVector = .zero
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
@@ -1261,6 +1272,10 @@ final class SnowmanView: NSView {
     }
 
     private func drawWinterSnowman(_ ctx: CGContext) {
+        let style = SnowPreferences.shared.mascotStyle
+        let blink = (Int(animTick) % 210) > 204
+        let squash = bounceOffset * 0.45
+
         ctx.setStrokeColor(NSColor(calibratedRed: 0.44, green: 0.28, blue: 0.15, alpha: 1).cgColor)
         ctx.setLineWidth(1.7); ctx.setLineCap(.round)
         ctx.move(to: CGPoint(x: -5, y: 18)); ctx.addLine(to: CGPoint(x: -14, y: 23)); ctx.strokePath()
@@ -1268,49 +1283,63 @@ final class SnowmanView: NSView {
         ctx.move(to: CGPoint(x: 5, y: 18)); ctx.addLine(to: CGPoint(x: 14, y: 22.5)); ctx.strokePath()
         ctx.move(to: CGPoint(x: 11, y: 21)); ctx.addLine(to: CGPoint(x: 13.5, y: 25)); ctx.strokePath()
 
-        ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: 0, height: -1.5), blur: 3, color: NSColor(white: 0, alpha: 0.30).cgColor)
-        ctx.setFillColor(NSColor(calibratedRed: 0.98, green: 0.99, blue: 1.0, alpha: 1).cgColor)
-        ctx.setStrokeColor(NSColor(calibratedRed: 0.74, green: 0.83, blue: 0.94, alpha: 0.9).cgColor)
-        ctx.setLineWidth(0.9)
+        // Plush 3D-shaded snowballs (classic / icy / golden / gingerbread)
+        let rgb = CGColorSpaceCreateDeviceRGB()
+        let bodyPalette = MascotStyleRenderer.snowmanBodyColors(for: style.snowmanBody)
+        let ballGrad = CGGradient(
+            colorsSpace: rgb,
+            colors: [
+                bodyPalette.light.cgColor,
+                bodyPalette.mid.cgColor,
+                bodyPalette.shadow.cgColor
+            ] as CFArray,
+            locations: [0.0, 0.58, 1.0]
+        )!
         let balls: [CGRect] = [
-            CGRect(x: -9.5, y: -1, width: 19, height: 16.5),
-            CGRect(x: -7.2, y: 12, width: 14.4, height: 13),
-            CGRect(x: -5.5, y: 22.5, width: 11, height: 10.2)
+            CGRect(x: -9.5, y: -1, width: 19, height: 16.5 - squash),
+            CGRect(x: -7.2, y: 12 - squash * 0.5, width: 14.4, height: 13 - squash * 0.4),
+            CGRect(x: -5.5, y: 22.5 - squash * 0.8, width: 11, height: 10.2)
         ]
-        for b in balls { ctx.fillEllipse(in: b); ctx.strokeEllipse(in: b) }
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: -1.5), blur: 3.2, color: NSColor(white: 0, alpha: 0.30).cgColor)
+        ctx.setStrokeColor(bodyPalette.stroke.cgColor)
+        ctx.setLineWidth(0.85)
+        for b in balls {
+            ctx.saveGState()
+            ctx.addEllipse(in: b)
+            ctx.clip()
+            let lightPt = CGPoint(x: b.minX + b.width * 0.35, y: b.maxY - b.height * 0.25)
+            let centerPt = CGPoint(x: b.midX, y: b.midY)
+            ctx.drawRadialGradient(ballGrad, startCenter: lightPt, startRadius: 1.0, endCenter: centerPt, endRadius: max(b.width, b.height) * 0.72, options: [.drawsAfterEndLocation])
+            ctx.restoreGState()
+            ctx.strokeEllipse(in: b)
+        }
         ctx.restoreGState()
 
         ctx.setFillColor(NSColor(calibratedWhite: 0.16, alpha: 1).cgColor)
         ctx.fillEllipse(in: CGRect(x: -1.1, y: 15.5, width: 2.2, height: 2.2))
         ctx.fillEllipse(in: CGRect(x: -1.1, y: 19.2, width: 2.2, height: 2.2))
 
-        ctx.setFillColor(NSColor(calibratedRed: 0.82, green: 0.23, blue: 0.24, alpha: 1).cgColor)
-        ctx.addPath(CGPath(roundedRect: CGRect(x: -6.0, y: 21.6, width: 12.0, height: 3.2), cornerWidth: 1.5, cornerHeight: 1.5, transform: nil))
-        ctx.fillPath()
-        let tail = CGMutablePath()
-        tail.move(to: CGPoint(x: 2.0, y: 22.4)); tail.addLine(to: CGPoint(x: 5.4, y: 15.8))
-        tail.addLine(to: CGPoint(x: 2.6, y: 15.3)); tail.addLine(to: CGPoint(x: 0.5, y: 22.0)); tail.closeSubpath()
-        ctx.addPath(tail); ctx.fillPath()
+        let neckY = 23.0 - squash * 0.7
+        let headCenter = CGPoint(x: 0, y: 27.6 - squash * 0.8)
 
-        ctx.setFillColor(NSColor(calibratedWhite: 0.12, alpha: 1).cgColor)
-        ctx.fillEllipse(in: CGRect(x: -2.8, y: 27.6, width: 1.8, height: 1.8))
-        ctx.fillEllipse(in: CGRect(x: 1.3, y: 27.6, width: 1.8, height: 1.8))
+        MascotStyleRenderer.drawAccessory(ctx, accessory: style.accessory, neckCenter: CGPoint(x: 0, y: neckY))
+        MascotStyleRenderer.drawFace(ctx, face: style.face, headCenter: headCenter, pupilOffset: pupilOffset, blink: blink)
 
         ctx.setFillColor(NSColor(calibratedRed: 0.96, green: 0.50, blue: 0.14, alpha: 1).cgColor)
         let nose = CGMutablePath()
-        nose.move(to: CGPoint(x: 0, y: 27.3)); nose.addLine(to: CGPoint(x: 6.2, y: 26.2)); nose.addLine(to: CGPoint(x: 0, y: 25.3)); nose.closeSubpath()
+        nose.move(to: CGPoint(x: 0, y: headCenter.y - 0.3))
+        nose.addLine(to: CGPoint(x: 6.2, y: headCenter.y - 1.4))
+        nose.addLine(to: CGPoint(x: 0, y: headCenter.y - 2.3))
+        nose.closeSubpath()
         ctx.addPath(nose); ctx.fillPath()
 
-        ctx.setFillColor(NSColor(calibratedRed: 0.11, green: 0.17, blue: 0.26, alpha: 1).cgColor)
-        ctx.addPath(CGPath(roundedRect: CGRect(x: -6.6, y: 31.6, width: 13.2, height: 2.2), cornerWidth: 1.1, cornerHeight: 1.1, transform: nil)); ctx.fillPath()
-        ctx.addPath(CGPath(roundedRect: CGRect(x: -4.4, y: 33.2, width: 8.8, height: 6.4), cornerWidth: 1.4, cornerHeight: 1.4, transform: nil)); ctx.fillPath()
-        ctx.setFillColor(NSColor(calibratedRed: 0.28, green: 0.58, blue: 0.92, alpha: 1).cgColor)
-        ctx.fill(CGRect(x: -4.4, y: 33.6, width: 8.8, height: 1.6))
+        MascotStyleRenderer.drawHat(ctx, hat: style.hat, crownCenter: CGPoint(x: 0, y: 32.2 - squash * 0.8))
     }
 
     private func drawRainUmbrella(_ ctx: CGContext) {
         let squash = bounceOffset
+        let colors = MascotStyleRenderer.umbrellaColors(for: SnowPreferences.shared.mascotStyle.umbrellaSkin)
         ctx.saveGState()
         ctx.setShadow(offset: CGSize(width: 0, height: -1.5), blur: 3, color: NSColor(white: 0, alpha: 0.32).cgColor)
 
@@ -1327,7 +1356,7 @@ final class SnowmanView: NSView {
         hook.addArc(center: CGPoint(x: 3.5, y: 1.5), radius: 3.5, startAngle: .pi, endAngle: 0, clockwise: false)
         ctx.addPath(hook); ctx.strokePath()
 
-        // Scalloped sky-blue & coral-berry dome canopy (deflects raindrops!)
+        // Scalloped dome canopy (deflects raindrops!)
         let baseY: CGFloat = 20.0 - squash * 1.2
         let topY: CGFloat = 33.5 - squash * 1.6
         let dome = CGMutablePath()
@@ -1339,19 +1368,26 @@ final class SnowmanView: NSView {
         dome.addQuadCurve(to: CGPoint(x: -23, y: baseY), control: CGPoint(x: -15.5, y: baseY + 3.8))
         dome.closeSubpath()
 
-        ctx.setFillColor(NSColor(calibratedRed: 0.16, green: 0.63, blue: 0.95, alpha: 1).cgColor)
+        ctx.setFillColor(colors.primary.cgColor)
         ctx.addPath(dome); ctx.fillPath()
         ctx.restoreGState()
 
-        // Center coral-warm panel stripe for crisp contrast
+        // Center contrast stripe
         let centerPanel = CGMutablePath()
         centerPanel.move(to: CGPoint(x: -8, y: baseY))
         centerPanel.addQuadCurve(to: CGPoint(x: 0, y: topY), control: CGPoint(x: -6, y: topY - 2))
         centerPanel.addQuadCurve(to: CGPoint(x: 8, y: baseY), control: CGPoint(x: 6, y: topY - 2))
         centerPanel.addQuadCurve(to: CGPoint(x: -8, y: baseY), control: CGPoint(x: 0, y: baseY + 3.5))
         centerPanel.closeSubpath()
-        ctx.setFillColor(NSColor(calibratedRed: 0.96, green: 0.76, blue: 0.22, alpha: 0.95).cgColor)
+        ctx.setFillColor(colors.stripe.cgColor)
         ctx.addPath(centerPanel); ctx.fillPath()
+
+        // Glossy specular sheen on canopy
+        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.38).cgColor)
+        ctx.setLineWidth(1.4); ctx.setLineCap(.round)
+        ctx.move(to: CGPoint(x: -14, y: baseY + 5))
+        ctx.addQuadCurve(to: CGPoint(x: -3, y: topY - 2.5), control: CGPoint(x: -11, y: topY - 3))
+        ctx.strokePath()
 
         // Top finial tip
         ctx.setFillColor(NSColor(calibratedRed: 0.85, green: 0.90, blue: 0.96, alpha: 1).cgColor)
@@ -1472,20 +1508,36 @@ final class SnowmanView: NSView {
         ctx.fillEllipse(in: CGRect(x: -2.2, y: 35.2, width: 4.4, height: 4.4))
         ctx.setFillColor(NSColor(calibratedRed: 0.99, green: 0.82, blue: 0.22, alpha: 1).cgColor)
         ctx.fillEllipse(in: CGRect(x: -1.4, y: 34.6, width: 2.8, height: 2.8))
+
+        let hat = SnowPreferences.shared.mascotStyle.hat
+        if hat != .none && hat != .topHat {
+            MascotStyleRenderer.drawHat(ctx, hat: hat, crownCenter: CGPoint(x: 0, y: 36.2), scale: 0.95)
+        }
     }
 
     override func mouseDown(with e: NSEvent) {
         guard let w = window else { return }
         let m = NSEvent.mouseLocation
+        downScreenPoint = m
         dragOffset = CGPoint(x: m.x - w.frame.minX, y: m.y - w.frame.minY)
         onGrab?()
+    }
+    override func rightMouseDown(with e: NSEvent) {
+        onTap?()
     }
     override func mouseDragged(with e: NSEvent) {
         guard let w = window else { return }
         let m = NSEvent.mouseLocation
         w.setFrameOrigin(NSPoint(x: m.x - dragOffset.x, y: m.y - dragOffset.y))
     }
-    override func mouseUp(with e: NSEvent) { onRelease?() }
+    override func mouseUp(with e: NSEvent) {
+        let m = NSEvent.mouseLocation
+        let dist = hypot(m.x - downScreenPoint.x, m.y - downScreenPoint.y)
+        onRelease?()
+        if dist < 4.0 {
+            onTap?()
+        }
+    }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
@@ -1496,6 +1548,7 @@ final class Snowman {
     var attachedID: Int? = nil
     var attachDX: CGFloat = 0, attachDY: CGFloat = 0
     var free = false
+    var onOpenCustomizer: (() -> Void)?
 
     init() {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 90, height: 100), styleMask: .borderless, backing: .buffered, defer: false)
@@ -1512,6 +1565,7 @@ final class Snowman {
             self?.window.ignoresMouseEvents = false
         }
         view.onRelease = { [weak self] in self?.release() }
+        view.onTap = { [weak self] in self?.onOpenCustomizer?() }
         reset()
         window.orderFrontRegardless()
     }
@@ -1582,10 +1636,13 @@ final class Snowman {
             return
         }
         view.animTick += 1
+        let cursor = NSEvent.mouseLocation
+        let headAppKit = CGPoint(x: window.frame.minX + snowmanBase.x, y: window.frame.minY + snowmanBase.y + 24)
+        view.pupilOffset = eyeLookOffset(petPoint: headAppKit, cursorPoint: cursor, maxOffset: 1.1, deadZone: 140)
         if view.bounceOffset > 0.02 {
             view.bounceOffset *= 0.82
             view.needsDisplay = true
-        } else if prefs.theme == .autumn && Int(view.animTick) % 6 == 0 {
+        } else if Int(view.animTick) % 4 == 0 {
             view.needsDisplay = true
         }
 
@@ -1625,6 +1682,8 @@ final class Snowman {
     }
 }
 
+private func currentSnowFrame() -> Int { frame }
+
 class SnowView: NSView {
     var origin = CGPoint.zero
     override var isFlipped: Bool { true }
@@ -1642,29 +1701,39 @@ class SnowView: NSView {
             ctx.addPath(cp); ctx.clip(using: .evenOdd)
         }
 
-        // 1. Surface Accumulations (Snowdrifts / Glossy Puddles / Leaf Beds / Sand Dunes)
-        let bodyColor: NSColor
+        // 1. Surface Accumulations (Volumetric Snowdrifts / Glossy Puddles / Leaf Beds / Sand Dunes)
+        let rgb = CGColorSpaceCreateDeviceRGB()
+        let topGradColor: NSColor
+        let botGradColor: NSColor
         let crestColor: NSColor?
         switch theme {
         case .snow:
-            bodyColor = NSColor(calibratedRed: 0.97, green: 0.985, blue: 1.0, alpha: 0.97)
-            crestColor = nil
+            topGradColor = NSColor(calibratedRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.98)
+            botGradColor = NSColor(calibratedRed: 0.80, green: 0.90, blue: 0.99, alpha: 0.96)
+            crestColor = NSColor(calibratedRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.85)
         case .rain:
-            bodyColor = NSColor(calibratedRed: 0.36, green: 0.76, blue: 0.98, alpha: 0.58)
-            crestColor = NSColor(calibratedRed: 0.80, green: 0.95, blue: 1.0, alpha: 0.80)
+            topGradColor = NSColor(calibratedRed: 0.60, green: 0.90, blue: 1.0, alpha: 0.66)
+            botGradColor = NSColor(calibratedRed: 0.22, green: 0.56, blue: 0.90, alpha: 0.48)
+            crestColor = NSColor(calibratedRed: 0.86, green: 0.97, blue: 1.0, alpha: 0.85)
         case .autumn:
-            bodyColor = NSColor(calibratedRed: 0.76, green: 0.38, blue: 0.13, alpha: 0.88)
-            crestColor = NSColor(calibratedRed: 0.95, green: 0.62, blue: 0.14, alpha: 0.72)
+            topGradColor = NSColor(calibratedRed: 0.88, green: 0.48, blue: 0.14, alpha: 0.92)
+            botGradColor = NSColor(calibratedRed: 0.56, green: 0.22, blue: 0.08, alpha: 0.88)
+            crestColor = NSColor(calibratedRed: 0.96, green: 0.66, blue: 0.18, alpha: 0.74)
         case .desert:
-            bodyColor = NSColor(calibratedRed: 0.86, green: 0.68, blue: 0.38, alpha: 0.95)
-            crestColor = NSColor(calibratedRed: 0.98, green: 0.89, blue: 0.64, alpha: 0.85)
+            topGradColor = NSColor(calibratedRed: 0.97, green: 0.86, blue: 0.58, alpha: 0.96)
+            botGradColor = NSColor(calibratedRed: 0.74, green: 0.53, blue: 0.25, alpha: 0.94)
+            crestColor = NSColor(calibratedRed: 1.0, green: 0.94, blue: 0.72, alpha: 0.88)
         }
+        let driftGradient = CGGradient(
+            colorsSpace: rgb,
+            colors: [topGradColor.cgColor, botGradColor.cgColor] as CFArray,
+            locations: [0.0, 1.0]
+        )!
 
         for w in wins where !w.excluded {
             guard let p = piles[w.id], (p.max() ?? 0) > 0.20 else { continue }
             ctx.saveGState()
             ctx.setShadow(offset: CGSize(width: 0, height: 1), blur: 2.5, color: NSColor(white: 0, alpha: 0.22).cgColor)
-            ctx.setFillColor(bodyColor.cgColor)
             let x0 = w.rect.minX - origin.x
             let n = p.count, step = w.isDock ? 2 : 3
             var run: [Int] = []
@@ -1674,11 +1743,17 @@ class SnowView: NSView {
                     var dn: [CGPoint] = []
                     up.reserveCapacity(run.count)
                     dn.reserveCapacity(run.count)
+                    var minY = CGFloat.greatestFiniteMagnitude
+                    var maxY = -CGFloat.greatestFiniteMagnitude
                     for idx in run {
                         let sp = driftVerticalSpan(windowTop: w.rect.minY, menuBarH: menuBarH, ix: idx, width: n, pileHeight: p[idx], isDock: w.isDock)
                         let lx = x0 + CGFloat(idx)
-                        up.append(CGPoint(x: lx, y: sp.upperY - origin.y))
-                        dn.append(CGPoint(x: lx, y: sp.lowerY - origin.y))
+                        let uy = sp.upperY - origin.y
+                        let dy = sp.lowerY - origin.y
+                        if uy < minY { minY = uy }
+                        if dy > maxY { maxY = dy }
+                        up.append(CGPoint(x: lx, y: uy))
+                        dn.append(CGPoint(x: lx, y: dy))
                     }
                     let path = CGMutablePath()
                     path.move(to: up[0])
@@ -1694,7 +1769,15 @@ class SnowView: NSView {
                     }
                     path.addLine(to: dn[0])
                     path.closeSubpath()
+
+                    // Soft drop shadow first, then clipped volumetric gradient fill
+                    ctx.saveGState()
+                    ctx.setFillColor(topGradColor.cgColor)
                     ctx.addPath(path); ctx.fillPath()
+                    ctx.setShadow(offset: .zero, blur: 0, color: nil)
+                    ctx.addPath(path); ctx.clip()
+                    ctx.drawLinearGradient(driftGradient, start: CGPoint(x: 0, y: minY), end: CGPoint(x: 0, y: maxY), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+                    ctx.restoreGState()
 
                     if let crest = crestColor, up.count > 2 {
                         ctx.saveGState()
@@ -1707,8 +1790,22 @@ class SnowView: NSView {
                         }
                         topLine.addLine(to: up[up.count - 1])
                         ctx.setStrokeColor(crest.cgColor)
-                        ctx.setLineWidth(theme == .rain ? 1.2 : 1.5)
+                        ctx.setLineWidth(theme == .rain ? 1.2 : 1.4)
                         ctx.addPath(topLine); ctx.strokePath()
+
+                        // Subtle twinkling snow sparkles along winter crest
+                        if theme == .snow {
+                            let fNum = Double(currentSnowFrame()) * 0.08
+                            for k in stride(from: 6, to: up.count - 4, by: 26) {
+                                let pulse = sin(fNum + Double(k &+ w.id))
+                                if pulse > 0.72 {
+                                    let sp = up[k]
+                                    let a = CGFloat((pulse - 0.72) * 3.2)
+                                    ctx.setFillColor(NSColor.white.withAlphaComponent(min(0.95, a)).cgColor)
+                                    ctx.fillEllipse(in: CGRect(x: sp.x - 1.1, y: sp.y - 1.1, width: 2.2, height: 2.2))
+                                }
+                            }
+                        }
                         ctx.restoreGState()
                     }
                 }
@@ -1765,23 +1862,44 @@ class SnowView: NSView {
             ctx.restoreGState()
         }
 
-        // 2. Desert Rolling Tumbleweeds
+        // 2. Desert Rolling Tumbleweeds + Autonomous Cleaner + Throwables + Live Events
         if theme == .desert, !tumbleweeds.isEmpty {
             for tw in tumbleweeds {
                 if isFlakeOverExcludedFrontWindow(CGPoint(x: tw.x, y: tw.y)) { continue }
                 drawTumbleweed(ctx, x: tw.x - origin.x, y: tw.y - origin.y, radius: tw.radius, angle: tw.angle)
             }
         }
+        drawExtraEffects(ctx, origin: origin, theme: theme)
 
-        // 3. Falling / Blowing Weather Particles
+        // 3. Falling / Blowing Weather Particles (3-Layer Depth Parallax & Bokeh)
         switch theme {
         case .snow:
-            ctx.setFillColor(NSColor.white.withAlphaComponent(0.9).cgColor)
-            ctx.setShadow(offset: .zero, blur: 2, color: NSColor(white: 0, alpha: 0.3).cgColor)
+            let bokehGrad = CGGradient(
+                colorsSpace: rgb,
+                colors: [
+                    NSColor(white: 1.0, alpha: 0.95).cgColor,
+                    NSColor(calibratedRed: 0.84, green: 0.94, blue: 1.0, alpha: 0.45).cgColor,
+                    NSColor(calibratedRed: 0.80, green: 0.92, blue: 1.0, alpha: 0.0).cgColor
+                ] as CFArray,
+                locations: [0.0, 0.55, 1.0]
+            )!
+            ctx.setShadow(offset: .zero, blur: 1.5, color: NSColor(white: 0, alpha: 0.25).cgColor)
             for f in flakes {
                 if isFlakeOverExcludedFrontWindow(CGPoint(x: f.x, y: f.y)) { continue }
+                let cx = f.x - origin.x
+                let cy = f.y - origin.y
                 let r = f.r
-                ctx.fillEllipse(in: CGRect(x: f.x - origin.x - r, y: f.y - origin.y - r, width: r * 2, height: r * 2))
+                if f.depth == 2 {
+                    ctx.saveGState()
+                    ctx.setShadow(offset: .zero, blur: 0, color: nil)
+                    let center = CGPoint(x: cx, y: cy)
+                    ctx.drawRadialGradient(bokehGrad, startCenter: center, startRadius: 0, endCenter: center, endRadius: r * 1.45, options: [])
+                    ctx.restoreGState()
+                } else {
+                    let alpha: CGFloat = f.depth == 0 ? 0.42 : 0.88
+                    ctx.setFillColor(NSColor.white.withAlphaComponent(alpha).cgColor)
+                    ctx.fillEllipse(in: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2))
+                }
             }
 
         case .rain:
@@ -1794,8 +1912,9 @@ class SnowView: NSView {
                 let ly = f.y - origin.y
                 let tailX = lx - f.vx * 1.85
                 let tailY = ly - f.vy * 1.85
-                ctx.setStrokeColor(NSColor(calibratedRed: 0.62, green: 0.86, blue: 1.0, alpha: 0.42 + f.r * 0.14).cgColor)
-                ctx.setLineWidth(max(1.0, f.r * 0.78))
+                let depthAlpha: CGFloat = f.depth == 0 ? 0.24 : (f.depth == 1 ? 0.45 : 0.68)
+                ctx.setStrokeColor(NSColor(calibratedRed: 0.66, green: 0.89, blue: 1.0, alpha: min(0.86, depthAlpha + f.r * 0.10)).cgColor)
+                ctx.setLineWidth(max(0.9, f.r * 0.78))
                 ctx.move(to: CGPoint(x: tailX, y: tailY))
                 ctx.addLine(to: CGPoint(x: lx, y: ly))
                 ctx.strokePath()
@@ -1919,12 +2038,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var item: NSStatusItem!
     var shovel: Shovel!
     var snowman: Snowman!
+    var pet: DesktopPet!
+    let customizer = MascotCustomizerController()
     var popover: NSPopover!
     let popoverVM = PopoverViewModel()
     var themeCancellable: AnyCancellable?
     var updateCancellable: AnyCancellable?
+    var styleCancellable: AnyCancellable?
     var globalMouseMonitor: Any?
     var localMouseMonitor: Any?
+    var optionClickMonitor: Any?
     var lastAppliedTheme: WeatherTheme = SnowPreferences.shared.theme
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -1935,7 +2058,24 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         setupOverlays()
         shovel = Shovel()
         snowman = Snowman()
+        pet = DesktopPet()
         activeMascotRef = snowman
+
+        customizer.onStyleChanged = { [weak self] in
+            self?.snowman?.view.needsDisplay = true
+            self?.pet?.view.needsDisplay = true
+        }
+        snowman.onOpenCustomizer = { [weak self] in
+            guard let self = self else { return }
+            let pt = CGPoint(x: self.snowman.window.frame.midX, y: self.snowman.window.frame.maxY)
+            self.customizer.toggle(near: pt)
+        }
+        pet.onOpenCustomizer = { [weak self] in
+            guard let self = self else { return }
+            let pt = CGPoint(x: self.pet.window.frame.midX, y: self.pet.window.frame.maxY)
+            self.customizer.toggle(near: pt)
+        }
+
         setupMouseHitTestMonitors()
         setupStatusItemAndPopover()
         refreshWindows()
@@ -1951,6 +2091,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             .receive(on: RunLoop.main)
             .sink { [weak self] newTheme in
                 self?.handleThemeChange(newTheme)
+            }
+
+        styleCancellable = SnowPreferences.shared.$mascotStyle
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.snowman?.view.needsDisplay = true
+                self?.pet?.view.needsDisplay = true
             }
 
         updateCancellable = UpdateStateStore.shared.$availableUpdate
@@ -1984,6 +2131,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         updateStatusBarIcon(for: newTheme)
         shovel?.view.needsDisplay = true
         snowman?.view.needsDisplay = true
+        pet?.view.needsDisplay = true
         guard newTheme != lastAppliedTheme else { return }
         lastAppliedTheme = newTheme
         AnonymousTelemetry.ping(appVersion: appVersion, theme: newTheme, event: "theme_change")
@@ -1992,6 +2140,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         bursts.removeAll()
         ripples.removeAll()
         tumbleweeds.removeAll()
+        thrownProjectiles.removeAll()
+        miniSnowmen.removeAll()
+        activeLiveEvent = nil
+        cleanerBot.active = false
         if let first = overlays.first {
             let all = overlays.map { CGRect(origin: $0.1.origin, size: $0.1.bounds.size) }
             let unionBounds = all.reduce(first.1.bounds.offsetBy(dx: first.1.origin.x, dy: first.1.origin.y)) { $0.union($1) }
@@ -2036,10 +2188,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func syncPopoverHeight() {
-        var h: CGFloat = 598
+        var h: CGFloat = 708
         if UpdateStateStore.shared.availableUpdate != nil { h += 74 }
         if AppInstallService.canOfferMoveToApplications() { h += 58 }
         popover?.contentSize = NSSize(width: 356, height: h)
+    }
+
+    func unionScreenBounds() -> CGRect {
+        guard let first = overlays.first else {
+            return NSScreen.screens.first?.frame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+        }
+        let all = overlays.map { CGRect(origin: $0.1.origin, size: $0.1.bounds.size) }
+        return all.reduce(first.1.bounds.offsetBy(dx: first.1.origin.x, dy: first.1.origin.y)) { $0.union($1) }
     }
 
     func setupMouseHitTestMonitors() {
@@ -2051,6 +2211,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             self?.updateOverlayMousePassthrough()
             return event
         }
+        optionClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            guard let self = self,
+                  SnowPreferences.shared.isEnabled,
+                  event.modifierFlags.contains(.option) else { return }
+            let m = NSEvent.mouseLocation
+            let cgPoint = CGPoint(x: m.x, y: primaryHeight() - m.y)
+            DispatchQueue.main.async {
+                if event.modifierFlags.contains(.shift) && SnowPreferences.shared.theme == .snow {
+                    spawnSnowmanPair(at: cgPoint, bounds: self.unionScreenBounds())
+                } else {
+                    spawnThrowable(at: cgPoint, bounds: self.unionScreenBounds(), theme: SnowPreferences.shared.theme)
+                }
+            }
+        }
     }
 
     func updateOverlayMousePassthrough() {
@@ -2059,8 +2233,31 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let cursor = NSEvent.mouseLocation
         let screenH = primaryHeight()
+        let shovelDrag = shovel?.dragging ?? false
+        let snowmanDrag = snowman?.dragging ?? false
+        let petDrag = pet?.dragging ?? false
         shovel?.syncMouseInteractivity(cursor: cursor, screenHeight: screenH)
-        snowman?.syncMouseInteractivity(cursor: cursor, screenHeight: screenH, shovelDragging: shovel?.dragging ?? false)
+        snowman?.syncMouseInteractivity(cursor: cursor, screenHeight: screenH, shovelDragging: shovelDrag || petDrag)
+        pet?.syncMouseInteractivity(cursor: cursor, screenHeight: screenH, otherDragging: shovelDrag || snowmanDrag)
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            if let decoded = MascotStyle.decodeShareURL(url) {
+                if let theme = decoded.theme {
+                    SnowPreferences.shared.theme = theme
+                }
+                SnowPreferences.shared.mascotStyle = decoded.style
+                if let showPet = decoded.showPet {
+                    SnowPreferences.shared.showPet = showPet
+                }
+                SnowPreferences.shared.showSnowman = true
+                snowman?.view.needsDisplay = true
+                pet?.view.needsDisplay = true
+                customizer.show(near: nil)
+                return
+            }
+        }
     }
 
     func setupMainMenu() {
@@ -2164,12 +2361,32 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         popoverVM.onClearSnow = { [weak self] in self?.clear() }
         popoverVM.onResetShovel = { [weak self] in self?.resetShovel() }
         popoverVM.onResetSnowman = { [weak self] in self?.resetSnowman() }
+        popoverVM.onResetPet = { [weak self] in self?.pet?.reset() }
+        popoverVM.onOpenCustomizer = { [weak self] in
+            self?.popover.performClose(nil)
+            self?.customizer.show(near: nil)
+        }
+        popoverVM.onThrowSnowball = { [weak self] in
+            guard let self = self else { return }
+            spawnThrowable(bounds: self.unionScreenBounds(), theme: SnowPreferences.shared.theme)
+        }
+        popoverVM.onSpawnSnowmanPair = { [weak self] in
+            guard let self = self else { return }
+            if SnowPreferences.shared.theme != .snow {
+                SnowPreferences.shared.theme = .snow
+            }
+            spawnSnowmanPair(bounds: self.unionScreenBounds())
+        }
+        popoverVM.onTriggerLiveEvent = { [weak self] in
+            guard let self = self else { return }
+            triggerLiveEventNow(bounds: self.unionScreenBounds(), theme: SnowPreferences.shared.theme)
+        }
         popoverVM.onHidePopover = { [weak self] in self?.popover.performClose(nil) }
         popoverVM.onShowPopover = { [weak self] in self?.showPopover() }
         popoverVM.onMoveToApplications = { [weak self] in self?.performMoveToApplications() }
 
         popover = NSPopover()
-        popover.contentSize = NSSize(width: 356, height: 598)
+        popover.contentSize = NSSize(width: 356, height: 708)
         popover.behavior = .transient
         popover.animates = true
         popover.contentViewController = NSHostingController(rootView: SnowtopPopoverView(vm: popoverVM))
@@ -2229,6 +2446,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             let dockItem = menu.addItem(withTitle: th.dockToggleTitle, action: #selector(toggleDockSnow), keyEquivalent: "")
             dockItem.target = self
             dockItem.state = prefs.dockSnow ? .on : .off
+
+            let petItem = menu.addItem(withTitle: "Питомец-котёнок на экране", action: #selector(togglePet), keyEquivalent: "")
+            petItem.target = self
+            petItem.state = prefs.showPet ? .on : .off
+
+            let cleanerItem = menu.addItem(withTitle: "Авто-уборщик на Dock", action: #selector(toggleAutoCleaner), keyEquivalent: "")
+            cleanerItem.target = self
+            cleanerItem.state = prefs.autoCleaner ? .on : .off
+
+            let customItem = menu.addItem(withTitle: "Настроить стиль фигурок…", action: #selector(openCustomizerFromMenu), keyEquivalent: "")
+            customItem.target = self
 
             menu.addItem(withTitle: "Вернуть фигурки на место", action: #selector(resetFigures), keyEquivalent: "").target = self
             menu.addItem(.separator())
@@ -2295,8 +2523,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         refreshWindows()
         shovel?.update()
         snowman?.update()
+        pet?.update()
         updateOverlayMousePassthrough()
-        let moved = prev != wins.map { $0.rect } || (shovel?.dragging ?? false) || (snowman?.dragging ?? false)
+        let moved = prev != wins.map { $0.rect } || (shovel?.dragging ?? false) || (snowman?.dragging ?? false) || (pet?.dragging ?? false)
         tickN += 1
         if tickN % 2 == 0 {
             let all = overlays.map { CGRect(origin: $0.1.origin, size: $0.1.bounds.size) }
@@ -2317,6 +2546,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func toggleSnowman() {
         SnowPreferences.shared.showSnowman.toggle()
     }
+    @objc func togglePet() {
+        SnowPreferences.shared.showPet.toggle()
+    }
+    @objc func toggleAutoCleaner() {
+        SnowPreferences.shared.autoCleaner.toggle()
+    }
+    @objc func openCustomizerFromMenu() {
+        customizer.show(near: nil)
+    }
     @objc func toggleDockSnow() {
         SnowPreferences.shared.dockSnow.toggle()
         refreshWindows()
@@ -2327,13 +2565,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func resetFigures() {
         SnowPreferences.shared.showShovel = true
         SnowPreferences.shared.showSnowman = true
+        SnowPreferences.shared.showPet = true
         shovel.reset()
         snowman.reset()
+        pet?.reset()
     }
     @objc func clear() {
         for k in piles.keys { piles[k] = [CGFloat](repeating: 0, count: piles[k]!.count) }
         settledLeaves.removeAll()
         ripples.removeAll()
+        waitingSnowballs.removeAll()
+        miniSnowmen.removeAll()
         overlays.forEach { $0.1.needsDisplay = true }
     }
     @objc func installUpdateFromMenu() {

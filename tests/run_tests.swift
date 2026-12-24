@@ -402,8 +402,8 @@ struct TestRunner {
             }
         }
 
-        let distZip = repoRoot.appendingPathComponent("dist/Snowtop-1.2.2.zip")
-        let webZip = repoRoot.appendingPathComponent("web/downloads/Snowtop-1.2.2.zip")
+        let distZip = repoRoot.appendingPathComponent("dist/Snowtop-1.3.0.zip")
+        let webZip = repoRoot.appendingPathComponent("web/downloads/Snowtop-1.3.0.zip")
         if fm.fileExists(atPath: distZip.path) && fm.fileExists(atPath: webZip.path) {
             func sha256Hex(_ url: URL) -> String {
                 let p = Process()
@@ -418,15 +418,61 @@ struct TestRunner {
             }
             let distHash = sha256Hex(distZip)
             let webHash = sha256Hex(webZip)
-            expect(!distHash.isEmpty && distHash == webHash, "dist/Snowtop-1.2.2.zip and web/downloads/Snowtop-1.2.2.zip have identical SHA-256 (\(distHash))")
+            expect(!distHash.isEmpty && distHash == webHash, "dist/Snowtop-1.3.0.zip and web/downloads/Snowtop-1.3.0.zip have identical SHA-256 (\(distHash))")
 
             let indexHTML = try! String(contentsOf: repoRoot.appendingPathComponent("web/index.html"), encoding: .utf8)
             let releasesJSON = try! String(contentsOf: repoRoot.appendingPathComponent("web/releases.json"), encoding: .utf8)
             let readmeMD = try! String(contentsOf: repoRoot.appendingPathComponent("README.md"), encoding: .utf8)
-            expect(indexHTML.contains(distHash), "web/index.html displays exact SHA-256 of Snowtop-1.2.2.zip")
-            expect(releasesJSON.contains(distHash), "web/releases.json records exact SHA-256 of Snowtop-1.2.2.zip")
-            expect(readmeMD.contains(distHash), "README.md documents exact SHA-256 of Snowtop-1.2.2.zip")
+            expect(indexHTML.contains(distHash), "web/index.html displays exact SHA-256 of Snowtop-1.3.0.zip")
+            expect(releasesJSON.contains(distHash), "web/releases.json records exact SHA-256 of Snowtop-1.3.0.zip")
+            expect(readmeMD.contains(distHash), "README.md documents exact SHA-256 of Snowtop-1.3.0.zip")
         }
+
+        // 14. v1.3 MascotStyle customization, breeds, bodies, deep-link share codec, eye-tracking, jump arc & snowball physics
+        expect(MascotHat.allCases.count == 12, "12 hats available for 4x3 customizer grid")
+        expect(CatBreed.allCases.count == 6 && SnowmanBody.allCases.count == 4, "6 cat breeds and 4 snowman body styles available")
+        expect(prefs.showPet && prefs.autoCleaner && prefs.liveEvents && prefs.soundEnabled, "v1.3 live pet, autoCleaner, liveEvents and soundEnabled default to true")
+
+        let customStyle = MascotStyle(hat: .santaHat, face: .cool, accessory: .stripedScarf, umbrellaSkin: .berryRose, catBreed: .siamese, snowmanBody: .golden)
+        prefs.mascotStyle = customStyle
+        prefs.showPet = false
+        prefs.autoCleaner = false
+        prefs.liveEvents = false
+        prefs.soundEnabled = false
+        let reloadedV13 = SnowPreferences(defaults: defaults)
+        expect(reloadedV13.mascotStyle == customStyle, "MascotStyle with breed & body persisted across reload")
+        expect(!reloadedV13.showPet && !reloadedV13.autoCleaner && !reloadedV13.liveEvents && !reloadedV13.soundEnabled, "v1.3 toggles persisted across reload")
+
+        let legacyJSON = "{\"hat\":\"crown\",\"face\":\"happy\",\"accessory\":\"bowtie\",\"umbrellaSkin\":\"mintGlass\"}".data(using: .utf8)!
+        let legacyDecoded = try? JSONDecoder().decode(MascotStyle.self, from: legacyJSON)
+        expect(legacyDecoded != nil && legacyDecoded?.hat == .crown && legacyDecoded?.catBreed == .black && legacyDecoded?.snowmanBody == .classic, "Legacy MascotStyle JSON decodes cleanly with default catBreed & snowmanBody")
+
+        let shareURL = customStyle.makeShareURL(theme: .autumn, showPet: true)
+        expect(shareURL != nil && shareURL!.scheme == "snowtop", "Share URL uses snowtop:// scheme")
+        let decodedShare = MascotStyle.decodeShareURL(shareURL!)
+        expect(decodedShare != nil && decodedShare?.theme == .autumn && decodedShare?.style == customStyle && decodedShare?.showPet == true, "Share URL round-trips theme, MascotStyle (including breed & body) and pet flag")
+        expect(MascotStyle.decodeShareURL(URL(string: "https://example.com/pet")!) == nil, "Non-snowtop URL rejected by share decoder")
+
+        reloadedV13.resetWeather()
+        expect(reloadedV13.showPet && reloadedV13.autoCleaner && reloadedV13.liveEvents && reloadedV13.soundEnabled && reloadedV13.mascotStyle == MascotStyle(), "resetWeather restores v1.3 defaults")
+
+        let zeroLook = eyeLookOffset(petPoint: CGPoint(x: 100, y: 100), cursorPoint: CGPoint(x: 100, y: 100), maxOffset: 1.8)
+        expect(zeroLook == .zero, "Eye tracking returns zero vector when cursor sits on pet")
+        let rightUpLook = eyeLookOffset(petPoint: CGPoint(x: 100, y: 100), cursorPoint: CGPoint(x: 500, y: 400), maxOffset: 1.8, deadZone: 120)
+        expect(rightUpLook.dx > 1.0 && rightUpLook.dy > 0.8 && hypot(rightUpLook.dx, rightUpLook.dy) <= 1.81, "Eye tracking clamps magnitude to maxOffset")
+        let leftDownLook = eyeLookOffset(petPoint: CGPoint(x: 300, y: 300), cursorPoint: CGPoint(x: 240, y: 300), maxOffset: 2.0, deadZone: 120)
+        expect(abs(leftDownLook.dx + 1.0) < 0.01 && abs(leftDownLook.dy) < 0.01, "Eye tracking scales linearly inside deadZone")
+
+        let jStart = petJumpPoint(from: CGPoint(x: 100, y: 200), to: CGPoint(x: 300, y: 200), progress: 0.0, arcHeight: 50)
+        let jMid = petJumpPoint(from: CGPoint(x: 100, y: 200), to: CGPoint(x: 300, y: 200), progress: 0.5, arcHeight: 50)
+        let jEnd = petJumpPoint(from: CGPoint(x: 100, y: 200), to: CGPoint(x: 300, y: 200), progress: 1.0, arcHeight: 50)
+        expect(abs(jStart.x - 100) < 0.01 && abs(jMid.x - 200) < 0.01 && abs(jMid.y - 150) < 0.01 && abs(jEnd.x - 300) < 0.01 && abs(jEnd.y - 200) < 0.01, "Pet jump follows exact parabolic arc peaking at arcHeight above midpoint")
+
+        let targetWin = CGRect(x: 200, y: 160, width: 500, height: 300)
+        let hitY = snowballSurfaceImpact(prevY: 145, currY: 155, ballX: 350, windowRect: targetWin, pileAtX: 8, menuBarH: 33, isDock: false)
+        expect(hitY != nil && abs(hitY! - 152) < 0.1, "Snowball impacts top of snowdrift at windowTop - pileHeight")
+        let missOutside = snowballSurfaceImpact(prevY: 145, currY: 155, ballX: 150, windowRect: targetWin, pileAtX: 8, menuBarH: 33, isDock: false)
+        expect(missOutside == nil, "Snowball outside window X range passes without impact")
 
         print("ALL TESTS PASSED")
     }

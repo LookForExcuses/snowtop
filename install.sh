@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs the latest Snowtop universal macOS build into /Applications (or ~/Applications) and launches it.
 set -e
-VER="1.2.2"
+VER="1.3.0"
 GH_ZIP="https://github.com/LookForExcuses/snowtop/releases/latest/download/Snowtop-${VER}.zip"
 CDN_URL="https://snowtop-chi.vercel.app/downloads/Snowtop-${VER}.zip"
 REPO="LookForExcuses/snowtop"

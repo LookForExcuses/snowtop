@@ -1,14 +1,14 @@
 import { list, put } from '@vercel/blob';
 import { geolocation } from '@vercel/functions';
 
-export const LATEST_VERSION = '1.2.2';
+export const LATEST_VERSION = '1.3.0';
 export const CRITICAL_BELOW_VERSION = '1.2.0';
 export const GITHUB_REPO = 'LookForExcuses/snowtop';
 export const GITHUB_LATEST_ZIP = `https://github.com/${GITHUB_REPO}/releases/latest/download/Snowtop-${LATEST_VERSION}.zip`;
 export const CDN_FALLBACK_ZIP = `https://snowtop-chi.vercel.app/downloads/Snowtop-${LATEST_VERSION}.zip`;
 export const UPDATE_TITLE = `Доступна актуальная сборка Snowtop v${LATEST_VERSION}`;
 export const UPDATE_NOTICE =
-  'Исправлен пропуск кликов мыши на macOS Sequoia и Tahoe, добавлен автоперенос в папку Программы, автозапуск при входе и системное меню с Cmd+Q.';
+  'Живой котёнок-компаньон (6 пород, следит глазами за мышкой и прыгает по окнам), поповер кастомизации с 12 шапками и шарингом, автономный мини-уборщик, сборка снеговиков из снежков и 3D-градиенты осадков.';
 
 export function cleanTag(raw, fallback = 'unknown', maxLen = 28) {
   if (typeof raw !== 'string') return fallback;
