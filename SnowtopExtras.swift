@@ -81,6 +81,71 @@ enum SoundEffects {
     }
 }
 
+// MARK: - Music Beat Monitor (Spotify & Apple Music, 0 permissions)
+
+enum MusicBeatMonitor {
+    static var isPlaying: Bool = false
+    private static var started = false
+
+    static func startIfNeeded() {
+        guard !started else { return }
+        started = true
+        let dnc = DistributedNotificationCenter.default()
+        for name in ["com.spotify.client.PlaybackStateChanged", "com.apple.Music.playerInfo"] {
+            dnc.addObserver(forName: NSNotification.Name(name), object: nil, queue: .main) { note in
+                if let state = note.userInfo?["Player State"] as? String {
+                    isPlaying = (state == "Playing")
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Live Open-Meteo Weather Sync (no API key or CoreLocation prompt)
+
+enum LiveWeatherService {
+    private static var isFetching = false
+
+    static func syncNow() {
+        guard SnowPreferences.shared.liveWeatherSync, !isFetching else { return }
+        isFetching = true
+        guard let geoURL = URL(string: "https://ipapi.co/json/") else { isFetching = false; return }
+        var geoReq = URLRequest(url: geoURL)
+        geoReq.timeoutInterval = 5
+        URLSession.shared.dataTask(with: geoReq) { data, _, _ in
+            var lat = 55.75, lon = 37.62
+            if let d = data,
+               let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+               let la = obj["latitude"] as? Double,
+               let lo = obj["longitude"] as? Double {
+                lat = la; lon = lo
+            }
+            guard let wxURL = URL(string: "https://api.open-meteo.com/v1/forecast?latitude=\(lat)&longitude=\(lon)&current=temperature_2m,weather_code,wind_speed_10m") else {
+                DispatchQueue.main.async { isFetching = false }
+                return
+            }
+            var wxReq = URLRequest(url: wxURL)
+            wxReq.timeoutInterval = 6
+            URLSession.shared.dataTask(with: wxReq) { wData, _, _ in
+                defer { DispatchQueue.main.async { isFetching = false } }
+                guard let wd = wData,
+                      let root = try? JSONSerialization.jsonObject(with: wd) as? [String: Any],
+                      let cur = root["current"] as? [String: Any] else { return }
+                let code = (cur["weather_code"] as? Int) ?? 0
+                let temp = (cur["temperature_2m"] as? Double) ?? 5.0
+                let windKmh = (cur["wind_speed_10m"] as? Double) ?? 8.0
+                let mapped = mapWMOCodeToWeather(wmoCode: code, windSpeedKmh: windKmh, temperatureC: temp)
+                DispatchQueue.main.async {
+                    guard SnowPreferences.shared.liveWeatherSync else { return }
+                    SnowPreferences.shared.theme = mapped.theme
+                    SnowPreferences.shared.wind = mapped.wind
+                    SnowPreferences.shared.flakeLimit = mapped.intensity
+                }
+            }.resume()
+        }.resume()
+    }
+}
+
 // MARK: - Shared Mascot Accessory & Face CoreGraphics Renderer
 
 enum MascotStyleRenderer {
@@ -343,6 +408,70 @@ enum MascotStyleRenderer {
         }
     }
 
+    static func drawOutfit(_ ctx: CGContext, outfit: MascotOutfit, torsoCenter: CGPoint, width: CGFloat = 14.0) {
+        guard outfit != .none else { return }
+        ctx.saveGState()
+        ctx.translateBy(x: torsoCenter.x, y: torsoCenter.y)
+        let hw = width * 0.5
+        let rect = CGRect(x: -hw, y: -5.8, width: width, height: 10.6)
+
+        switch outfit {
+        case .none:
+            break
+        case .cozySweater:
+            ctx.setFillColor(NSColor(calibratedRed: 0.16, green: 0.48, blue: 0.36, alpha: 1).cgColor)
+            ctx.addPath(CGPath(roundedRect: rect, cornerWidth: 4.0, cornerHeight: 4.0, transform: nil))
+            ctx.fillPath()
+            ctx.setStrokeColor(NSColor(calibratedRed: 0.96, green: 0.82, blue: 0.36, alpha: 0.95).cgColor)
+            ctx.setLineWidth(1.3)
+            ctx.move(to: CGPoint(x: -hw + 1, y: -0.5))
+            ctx.addLine(to: CGPoint(x: -hw * 0.35, y: 1.5))
+            ctx.addLine(to: CGPoint(x: 0, y: -0.5))
+            ctx.addLine(to: CGPoint(x: hw * 0.35, y: 1.5))
+            ctx.addLine(to: CGPoint(x: hw - 1, y: -0.5))
+            ctx.strokePath()
+        case .santaCoat:
+            ctx.setFillColor(NSColor(calibratedRed: 0.86, green: 0.16, blue: 0.18, alpha: 1).cgColor)
+            ctx.addPath(CGPath(roundedRect: rect, cornerWidth: 4.0, cornerHeight: 4.0, transform: nil))
+            ctx.fillPath()
+            ctx.setFillColor(NSColor.white.cgColor)
+            ctx.fill(CGRect(x: -1.4, y: -5.6, width: 2.8, height: 10.2))
+            ctx.setFillColor(NSColor(calibratedWhite: 0.14, alpha: 1).cgColor)
+            ctx.fill(CGRect(x: -hw, y: -2.0, width: width, height: 2.0))
+            ctx.setFillColor(NSColor(calibratedRed: 0.98, green: 0.80, blue: 0.22, alpha: 1).cgColor)
+            ctx.fill(CGRect(x: -1.6, y: -2.2, width: 3.2, height: 2.4))
+        case .hoodie:
+            ctx.setFillColor(NSColor(calibratedRed: 0.24, green: 0.38, blue: 0.72, alpha: 1).cgColor)
+            ctx.addPath(CGPath(roundedRect: rect, cornerWidth: 4.2, cornerHeight: 4.2, transform: nil))
+            ctx.fillPath()
+            ctx.setFillColor(NSColor(calibratedRed: 0.18, green: 0.28, blue: 0.56, alpha: 1).cgColor)
+            ctx.addPath(CGPath(roundedRect: CGRect(x: -hw * 0.55, y: -4.8, width: hw * 1.1, height: 4.2), cornerWidth: 1.5, cornerHeight: 1.5, transform: nil))
+            ctx.fillPath()
+            ctx.setStrokeColor(NSColor.white.cgColor)
+            ctx.setLineWidth(0.9)
+            ctx.move(to: CGPoint(x: -1.6, y: 4.2)); ctx.addLine(to: CGPoint(x: -1.6, y: 0.6)); ctx.strokePath()
+            ctx.move(to: CGPoint(x: 1.6, y: 4.2)); ctx.addLine(to: CGPoint(x: 1.6, y: 0.6)); ctx.strokePath()
+        case .tuxedoVest:
+            ctx.setFillColor(NSColor(calibratedRed: 0.12, green: 0.14, blue: 0.20, alpha: 1).cgColor)
+            ctx.addPath(CGPath(roundedRect: rect, cornerWidth: 3.8, cornerHeight: 3.8, transform: nil))
+            ctx.fillPath()
+            let v = CGMutablePath()
+            v.move(to: CGPoint(x: -3.2, y: 4.8)); v.addLine(to: CGPoint(x: 3.2, y: 4.8)); v.addLine(to: CGPoint(x: 0, y: -1.2)); v.closeSubpath()
+            ctx.setFillColor(NSColor.white.cgColor)
+            ctx.addPath(v); ctx.fillPath()
+        case .puffer:
+            ctx.setFillColor(NSColor(calibratedRed: 0.12, green: 0.62, blue: 0.86, alpha: 1).cgColor)
+            ctx.addPath(CGPath(roundedRect: rect, cornerWidth: 4.5, cornerHeight: 4.5, transform: nil))
+            ctx.fillPath()
+            ctx.setStrokeColor(NSColor(calibratedRed: 0.08, green: 0.42, blue: 0.66, alpha: 0.7).cgColor)
+            ctx.setLineWidth(0.9)
+            for ry in [-2.6 as CGFloat, 0.2 as CGFloat, 2.8 as CGFloat] {
+                ctx.move(to: CGPoint(x: -hw + 1, y: ry)); ctx.addLine(to: CGPoint(x: hw - 1, y: ry)); ctx.strokePath()
+            }
+        }
+        ctx.restoreGState()
+    }
+
     static func drawHat(_ ctx: CGContext, hat: MascotHat, crownCenter: CGPoint, scale: CGFloat = 1.0) {
         guard hat != .none else { return }
         ctx.saveGState()
@@ -548,8 +677,21 @@ final class DesktopPetView: NSView {
         let theme = SnowPreferences.shared.theme
         let style = SnowPreferences.shared.mascotStyle
 
+        let dancing = SnowPreferences.shared.musicDance && MusicBeatMonitor.isPlaying
+        let danceBob: CGFloat = dancing ? abs(sin(animTick * 0.26)) * 2.4 : 0
+        let danceTilt: CGFloat = dancing ? sin(animTick * 0.13) * 0.07 : 0
+
         ctx.saveGState()
-        ctx.translateBy(x: petAnchor.x, y: petAnchor.y + bounceOffset)
+        ctx.translateBy(x: petAnchor.x, y: petAnchor.y + bounceOffset + danceBob)
+        if dancing {
+            ctx.rotate(by: danceTilt)
+            let notePhase = (animTick * 0.035).truncatingRemainder(dividingBy: 1.0)
+            let noteAttrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 10.5, weight: .bold),
+                .foregroundColor: NSColor(calibratedRed: 0.35, green: 0.88, blue: 1.0, alpha: (1.0 - notePhase) * 0.9)
+            ]
+            NSString(string: "♪").draw(at: NSPoint(x: -10 + sin(notePhase * 6) * 3, y: 30 + notePhase * 16), withAttributes: noteAttrs)
+        }
 
         // Floating heart on pet click
         if heartAlpha > 0.02 {
@@ -613,8 +755,165 @@ final class DesktopPetView: NSView {
 
         let dir: CGFloat = facingRight ? 1 : -1
         ctx.scaleBy(x: dir, y: 1.0)
-        drawActiveCat(ctx, theme: theme, style: style, dir: dir)
+        switch style.petSpecies {
+        case .cat:
+            drawActiveCat(ctx, theme: theme, style: style, dir: dir)
+        case .corgi:
+            drawActiveCorgi(ctx, theme: theme, style: style, dir: dir)
+        case .penguin:
+            drawActivePenguin(ctx, theme: theme, style: style, dir: dir)
+        case .fox:
+            drawActiveFox(ctx, theme: theme, style: style, dir: dir)
+        }
         ctx.restoreGState()
+    }
+
+    private func drawActiveCorgi(_ ctx: CGContext, theme: WeatherTheme, style: MascotStyle, dir: CGFloat) {
+        let walkSwing: CGFloat = (behavior == .walking || behavior == .hunting) ? sin(animTick * 0.35) * 2.2 : 0
+        let bob: CGFloat = (behavior == .walking || behavior == .hunting) ? abs(sin(animTick * 0.35)) * 1.4 : 0
+        let fur = NSColor(calibratedRed: 0.90, green: 0.56, blue: 0.22, alpha: 1).cgColor
+
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: -1.5), blur: 3, color: NSColor(white: 0, alpha: 0.35).cgColor)
+        // Stubby wagging tail
+        ctx.setFillColor(fur)
+        ctx.fillEllipse(in: CGRect(x: -11.5, y: 6 + sin(animTick * 0.25) * 2.0, width: 4.5, height: 4.0))
+        // Corgi body & fluffy white chest
+        ctx.fillEllipse(in: CGRect(x: -9.5, y: 1.5 + bob, width: 19, height: 14.5))
+        ctx.setFillColor(NSColor.white.cgColor)
+        ctx.fillEllipse(in: CGRect(x: 1.0, y: 2.0 + bob, width: 8.0, height: 11.0))
+        // White corgi paws
+        ctx.fillEllipse(in: CGRect(x: -7.0 - walkSwing, y: -0.8, width: 4.4, height: 3.2))
+        ctx.fillEllipse(in: CGRect(x: 2.5 + walkSwing, y: -0.8, width: 4.4, height: 3.2))
+        // Head + big upright ears
+        let headY = 13.5 + bob
+        ctx.setFillColor(fur)
+        ctx.fillEllipse(in: CGRect(x: -7.5, y: headY, width: 15, height: 13.0))
+        for s in [-1.0 as CGFloat, 1.0 as CGFloat] {
+            let ear = CGMutablePath()
+            ear.move(to: CGPoint(x: 2.0 * s, y: headY + 10.5))
+            ear.addLine(to: CGPoint(x: 6.2 * s, y: headY + 18.5))
+            ear.addLine(to: CGPoint(x: 7.4 * s, y: headY + 8.5))
+            ear.closeSubpath()
+            ctx.setFillColor(fur); ctx.addPath(ear); ctx.fillPath()
+            ctx.setFillColor(NSColor(calibratedRed: 0.98, green: 0.72, blue: 0.76, alpha: 0.88).cgColor)
+            ctx.fillEllipse(in: CGRect(x: 4.2 * s - 1.2, y: headY + 11.2, width: 2.4, height: 3.4))
+        }
+        // White muzzle blaze
+        ctx.setFillColor(NSColor.white.cgColor)
+        ctx.fillEllipse(in: CGRect(x: -3.6, y: headY + 1.0, width: 7.4, height: 5.8))
+        ctx.restoreGState()
+
+        MascotStyleRenderer.drawOutfit(ctx, outfit: style.outfit, torsoCenter: CGPoint(x: 0, y: 8.5 + bob), width: 16.0)
+
+        let eyeY = headY + 6.8
+        let localDX = pupilOffset.dx * dir
+        let localDY = pupilOffset.dy
+        for ex in [-2.8 as CGFloat, 2.8 as CGFloat] {
+            ctx.setFillColor(NSColor(calibratedRed: 0.14, green: 0.10, blue: 0.08, alpha: 1).cgColor)
+            ctx.fillEllipse(in: CGRect(x: ex - 1.6 + localDX * 0.4, y: eyeY - 1.6 + localDY * 0.4, width: 3.2, height: 3.2))
+            ctx.setFillColor(NSColor.white.cgColor)
+            ctx.fillEllipse(in: CGRect(x: ex - 0.5 + localDX * 0.4, y: eyeY + 0.2 + localDY * 0.4, width: 1.1, height: 1.1))
+        }
+        ctx.setFillColor(NSColor(calibratedWhite: 0.10, alpha: 1).cgColor)
+        ctx.fillEllipse(in: CGRect(x: -1.4, y: headY + 3.2, width: 2.8, height: 2.0))
+        MascotStyleRenderer.drawHat(ctx, hat: (theme == .snow && style.hat == .topHat) ? .santaHat : style.hat, crownCenter: CGPoint(x: 0, y: headY + 12.6), scale: 0.94)
+    }
+
+    private func drawActivePenguin(_ ctx: CGContext, theme: WeatherTheme, style: MascotStyle, dir: CGFloat) {
+        let bob: CGFloat = (behavior == .walking || behavior == .hunting) ? abs(sin(animTick * 0.35)) * 1.6 : 0
+        let flap = sin(animTick * 0.25) * 0.22
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: -1.5), blur: 3, color: NSColor(white: 0, alpha: 0.35).cgColor)
+        // Orange webbed feet
+        ctx.setFillColor(NSColor(calibratedRed: 0.98, green: 0.56, blue: 0.12, alpha: 1).cgColor)
+        ctx.fillEllipse(in: CGRect(x: -6.5, y: -1.0, width: 5.0, height: 2.8))
+        ctx.fillEllipse(in: CGRect(x: 1.5, y: -1.0, width: 5.0, height: 2.8))
+        // Slate-black body + white belly
+        ctx.setFillColor(NSColor(calibratedRed: 0.15, green: 0.20, blue: 0.28, alpha: 1).cgColor)
+        ctx.fillEllipse(in: CGRect(x: -9.5, y: 1.0 + bob, width: 19, height: 23.5))
+        ctx.setFillColor(NSColor(calibratedRed: 0.97, green: 0.98, blue: 1.0, alpha: 1).cgColor)
+        ctx.fillEllipse(in: CGRect(x: -6.2, y: 2.2 + bob, width: 12.4, height: 15.5))
+        // Flippers
+        ctx.setFillColor(NSColor(calibratedRed: 0.15, green: 0.20, blue: 0.28, alpha: 1).cgColor)
+        ctx.saveGState(); ctx.translateBy(x: -8.5, y: 13 + bob); ctx.rotate(by: 0.4 + flap)
+        ctx.fillEllipse(in: CGRect(x: -2.0, y: -7.5, width: 4.0, height: 9.0)); ctx.restoreGState()
+        ctx.saveGState(); ctx.translateBy(x: 8.5, y: 13 + bob); ctx.rotate(by: -0.4 - flap)
+        ctx.fillEllipse(in: CGRect(x: -2.0, y: -7.5, width: 4.0, height: 9.0)); ctx.restoreGState()
+        ctx.restoreGState()
+
+        MascotStyleRenderer.drawOutfit(ctx, outfit: style.outfit, torsoCenter: CGPoint(x: 0, y: 8.8 + bob), width: 16.0)
+        // Eyes + orange beak
+        let eyeY = 19.2 + bob
+        let localDX = pupilOffset.dx * dir
+        let localDY = pupilOffset.dy
+        for ex in [-2.8 as CGFloat, 2.8 as CGFloat] {
+            ctx.setFillColor(NSColor.white.cgColor)
+            ctx.fillEllipse(in: CGRect(x: ex - 2.0, y: eyeY - 2.0, width: 4.0, height: 4.0))
+            ctx.setFillColor(NSColor.black.cgColor)
+            ctx.fillEllipse(in: CGRect(x: ex - 1.0 + localDX * 0.45, y: eyeY - 1.0 + localDY * 0.45, width: 2.0, height: 2.0))
+        }
+        ctx.setFillColor(NSColor(calibratedRed: 0.99, green: 0.58, blue: 0.12, alpha: 1).cgColor)
+        let beak = CGMutablePath()
+        beak.move(to: CGPoint(x: -2.4, y: 17.5 + bob)); beak.addLine(to: CGPoint(x: 2.4, y: 17.5 + bob)); beak.addLine(to: CGPoint(x: 0, y: 14.5 + bob)); beak.closeSubpath()
+        ctx.addPath(beak); ctx.fillPath()
+        MascotStyleRenderer.drawHat(ctx, hat: (theme == .snow && style.hat == .topHat) ? .bobbleHat : style.hat, crownCenter: CGPoint(x: 0, y: 24.2 + bob), scale: 0.94)
+    }
+
+    private func drawActiveFox(_ ctx: CGContext, theme: WeatherTheme, style: MascotStyle, dir: CGFloat) {
+        let walkSwing: CGFloat = (behavior == .walking || behavior == .hunting) ? sin(animTick * 0.35) * 2.2 : 0
+        let bob: CGFloat = (behavior == .walking || behavior == .hunting) ? abs(sin(animTick * 0.35)) * 1.4 : 0
+        let rust = NSColor(calibratedRed: 0.88, green: 0.38, blue: 0.14, alpha: 1).cgColor
+
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: -1.5), blur: 3, color: NSColor(white: 0, alpha: 0.35).cgColor)
+        // Fluffy white-tipped tail
+        let wag = sin(animTick * 0.15) * 3.5
+        ctx.setStrokeColor(rust); ctx.setLineWidth(4.5); ctx.setLineCap(.round)
+        ctx.move(to: CGPoint(x: -7.5, y: 4.5 + bob))
+        ctx.addQuadCurve(to: CGPoint(x: -16.0, y: 13.5 + wag + bob), control: CGPoint(x: -15, y: 5.5 + bob))
+        ctx.strokePath()
+        ctx.setFillColor(NSColor.white.cgColor)
+        ctx.fillEllipse(in: CGRect(x: -18.2, y: 11.4 + wag + bob, width: 4.8, height: 4.5))
+        // Body & white chest
+        ctx.setFillColor(rust)
+        ctx.fillEllipse(in: CGRect(x: -8.5, y: 1.5 + bob, width: 17, height: 15.0))
+        ctx.setFillColor(NSColor.white.cgColor)
+        ctx.fillEllipse(in: CGRect(x: -3.2, y: 2.5 + bob, width: 6.4, height: 10.0))
+        // Dark socks
+        ctx.setFillColor(NSColor(calibratedWhite: 0.14, alpha: 1).cgColor)
+        ctx.fillEllipse(in: CGRect(x: -6.5 - walkSwing, y: -0.8, width: 4.2, height: 3.2))
+        ctx.fillEllipse(in: CGRect(x: 2.0 + walkSwing, y: -0.8, width: 4.2, height: 3.2))
+        // Head + pointed ears
+        let headY = 13.8 + bob
+        ctx.setFillColor(rust)
+        ctx.fillEllipse(in: CGRect(x: -7.5, y: headY, width: 15, height: 13.0))
+        for s in [-1.0 as CGFloat, 1.0 as CGFloat] {
+            let ear = CGMutablePath()
+            ear.move(to: CGPoint(x: 2.2 * s, y: headY + 11.0))
+            ear.addLine(to: CGPoint(x: 5.8 * s, y: headY + 18.2))
+            ear.addLine(to: CGPoint(x: 7.0 * s, y: headY + 9.2))
+            ear.closeSubpath()
+            ctx.setFillColor(NSColor(calibratedWhite: 0.14, alpha: 1).cgColor)
+            ctx.addPath(ear); ctx.fillPath()
+        }
+        ctx.setFillColor(NSColor.white.cgColor)
+        ctx.fillEllipse(in: CGRect(x: -5.8, y: headY + 1.0, width: 11.6, height: 5.2))
+        ctx.restoreGState()
+
+        MascotStyleRenderer.drawOutfit(ctx, outfit: style.outfit, torsoCenter: CGPoint(x: 0, y: 8.5 + bob), width: 15.0)
+        let eyeY = headY + 6.6
+        let localDX = pupilOffset.dx * dir
+        let localDY = pupilOffset.dy
+        for ex in [-2.8 as CGFloat, 2.8 as CGFloat] {
+            ctx.setFillColor(NSColor(calibratedRed: 0.96, green: 0.72, blue: 0.16, alpha: 1).cgColor)
+            ctx.fillEllipse(in: CGRect(x: ex - 1.9, y: eyeY - 1.8, width: 3.8, height: 3.6))
+            ctx.setFillColor(NSColor.black.cgColor)
+            ctx.fillEllipse(in: CGRect(x: ex - 1.0 + localDX * 0.45, y: eyeY - 1.0 + localDY * 0.45, width: 2.0, height: 2.0))
+        }
+        ctx.setFillColor(NSColor.black.cgColor)
+        ctx.fillEllipse(in: CGRect(x: -1.2, y: headY + 3.0, width: 2.4, height: 1.8))
+        MascotStyleRenderer.drawHat(ctx, hat: (theme == .snow && style.hat == .topHat) ? .elfHat : style.hat, crownCenter: CGPoint(x: 0, y: headY + 12.6), scale: 0.94)
     }
 
     private func drawSleepingCat(_ ctx: CGContext, theme: WeatherTheme, style: MascotStyle) {
@@ -763,7 +1062,8 @@ final class DesktopPetView: NSView {
         }
         ctx.restoreGState()
 
-        // Seasonal cozy scarf or rain hood collar
+        // Seasonal cozy scarf or outfit
+        MascotStyleRenderer.drawOutfit(ctx, outfit: style.outfit, torsoCenter: CGPoint(x: 0, y: 8.8 + bob), width: 15.0)
         let scarfColor: NSColor
         switch theme {
         case .snow: scarfColor = NSColor(calibratedRed: 0.86, green: 0.20, blue: 0.22, alpha: 1)
@@ -1773,6 +2073,7 @@ func drawExtraEffects(_ ctx: CGContext, origin: CGPoint, theme: WeatherTheme) {
 enum CustomizerTab: String, CaseIterable, Identifiable {
     case hat = "Шапка"
     case face = "Лицо"
+    case outfit = "Одежда"
     case accessory = "Декор"
     case body = "Тело"
     case umbrella = "Зонт"
@@ -1974,6 +2275,19 @@ struct MascotCustomizerView: View {
                     }
                 }
             }
+        case .outfit:
+            LazyVGrid(columns: threeCols, spacing: 8) {
+                ForEach(MascotOutfit.allCases) { outfit in
+                    styleCard(
+                        title: outfit.title,
+                        selected: prefs.mascotStyle.outfit == outfit,
+                        preview: outfitPreviewImage(outfit)
+                    ) {
+                        prefs.mascotStyle.outfit = outfit
+                        onChanged()
+                    }
+                }
+            }
         case .accessory:
             LazyVGrid(columns: threeCols, spacing: 8) {
                 ForEach(MascotAccessory.allCases) { acc in
@@ -1989,18 +2303,47 @@ struct MascotCustomizerView: View {
             }
         case .body:
             VStack(alignment: .leading, spacing: 10) {
-                Text("Порода котёнка")
+                Text("Вид питомца")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(.secondary)
-                LazyVGrid(columns: threeCols, spacing: 8) {
-                    ForEach(CatBreed.allCases) { breed in
-                        styleCard(
-                            title: breed.title,
-                            selected: prefs.mascotStyle.catBreed == breed,
-                            preview: catBreedPreviewImage(breed)
-                        ) {
-                            prefs.mascotStyle.catBreed = breed
+                LazyVGrid(columns: twoCols, spacing: 8) {
+                    ForEach(PetSpecies.allCases) { sp in
+                        Button {
+                            prefs.mascotStyle.petSpecies = sp
                             onChanged()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(sp.title)
+                                    .font(.system(size: 11, weight: prefs.mascotStyle.petSpecies == sp ? .semibold : .medium))
+                                Spacer()
+                                if prefs.mascotStyle.petSpecies == sp {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.system(size: 12))
+                                        .foregroundColor(.accentColor)
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .background(RoundedRectangle(cornerRadius: 9).fill(prefs.mascotStyle.petSpecies == sp ? Color.accentColor.opacity(0.20) : Color.primary.opacity(0.06)))
+                            .overlay(RoundedRectangle(cornerRadius: 9).stroke(prefs.mascotStyle.petSpecies == sp ? Color.accentColor : Color.primary.opacity(0.10), lineWidth: 1.2))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                if prefs.mascotStyle.petSpecies == .cat {
+                    Text("Порода котёнка")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(.secondary)
+                    LazyVGrid(columns: threeCols, spacing: 8) {
+                        ForEach(CatBreed.allCases) { breed in
+                            styleCard(
+                                title: breed.title,
+                                selected: prefs.mascotStyle.catBreed == breed,
+                                preview: catBreedPreviewImage(breed)
+                            ) {
+                                prefs.mascotStyle.catBreed = breed
+                                onChanged()
+                            }
                         }
                     }
                 }
@@ -2137,6 +2480,23 @@ struct MascotCustomizerView: View {
             ctx.scaleBy(x: 2.2, y: 2.2)
             MascotStyleRenderer.drawAccessory(ctx, accessory: acc, neckCenter: .zero)
             ctx.restoreGState()
+        }
+    }
+
+    private func outfitPreviewImage(_ outfit: MascotOutfit) -> NSImage {
+        renderVectorThumbnail { ctx in
+            if outfit == .none {
+                ctx.setStrokeColor(NSColor.secondaryLabelColor.cgColor)
+                ctx.setLineWidth(1.8)
+                ctx.strokeEllipse(in: CGRect(x: 15, y: 15, width: 18, height: 18))
+                ctx.move(to: CGPoint(x: 18, y: 18)); ctx.addLine(to: CGPoint(x: 30, y: 30)); ctx.strokePath()
+            } else {
+                ctx.saveGState()
+                ctx.translateBy(x: 24, y: 24)
+                ctx.scaleBy(x: 2.2, y: 2.2)
+                MascotStyleRenderer.drawOutfit(ctx, outfit: outfit, torsoCenter: .zero, width: 14.0)
+                ctx.restoreGState()
+            }
         }
     }
 

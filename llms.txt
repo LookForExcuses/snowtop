@@ -1,5 +1,5 @@
-# Snowtop (v1.3.0)
-> Native macOS menu bar app by Oleg Gaponov (@LookForExcuses): live winter snow, rain puddles, autumn maple leaves, desert sand dunes, interactive desktop kitten companion, mascot customizer, autonomous dock cleaner, and snowball builder on top edges of open macOS windows and the Dock capsule.
+# Snowtop (v1.4.0)
+> Native macOS menu bar app by Oleg Gaponov (@LookForExcuses): live winter snow, rain puddles, autumn maple leaves, desert sand dunes, 4 interactive desktop pets (Kitten, Corgi, Penguin, Fox), mascot outfits customizer, Spotify/Apple Music beat dance, Open-Meteo live weather sync, cursor-swipe clearing, meeting auto-pause, autonomous dock cleaner, and snowball builder on top edges of open macOS windows and the Dock capsule.
 
 - [Website & Live Simulator](https://snowtop-chi.vercel.app): interactive 4-season macOS demo, Cinetic film, and direct .zip download
 - [Install Script](https://snowtop-chi.vercel.app/install.sh): one-line macOS installer (`curl -fsSL https://snowtop-chi.vercel.app/install.sh | bash`)

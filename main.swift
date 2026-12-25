@@ -176,13 +176,18 @@ func currentDockCapsule(screen sc: NSScreen) -> CGRect? {
     return cachedDockRect
 }
 
+var isMeetingPaused = false
+var prevCursorCG: CGPoint? = nil
+
 func refreshWindows() {
     let primaryScreen = NSScreen.screens.first
     if let sc = primaryScreen { menuBarH = max(0, sc.frame.maxY - sc.visibleFrame.maxY) }
+    let primarySize = primaryScreen?.frame.size ?? CGSize(width: 1440, height: 900)
 
     guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return }
     updateBlockers(list)
     var out: [Win] = []
+    var detectedMeetingFullscreen = false
     for w in list {
         let layer = (w[kCGWindowLayer as String] as? Int) ?? 99
         let owner = (w[kCGWindowOwnerName as String] as? String) ?? ""
@@ -193,6 +198,9 @@ func refreshWindows() {
               let b = w[kCGWindowBounds as String] as? [String: CGFloat],
               let id = w[kCGWindowNumber as String] as? Int else { continue }
         let realRect = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
+        if shouldAutoPauseForMeetingWindow(ownerName: owner, windowFrame: realRect, screenSize: primarySize) {
+            detectedMeetingFullscreen = true
+        }
         if realRect.width < 80 || realRect.height < 40 { continue }
         if realRect.maxY <= menuBarH + 4 { continue }
         let isExcl = ExclusionStore.shared.isExcluded(bundleID: bundleIDForPID(pid), ownerName: owner)
@@ -218,6 +226,7 @@ func refreshWindows() {
             out.append(Win(id: dockSurfaceID, rect: dockRect, pid: 0, real: dockRect, excluded: false, isDock: true, zi: out.count))
         }
     }
+    isMeetingPaused = SnowPreferences.shared.autoPauseMeetings && detectedMeetingFullscreen
 
     wins = out
     let activeIDs = Set(out.filter { !$0.excluded }.map { $0.id })
@@ -1272,9 +1281,16 @@ final class SnowmanView: NSView {
     }
 
     private func drawWinterSnowman(_ ctx: CGContext) {
-        let style = SnowPreferences.shared.mascotStyle
+        let prefs = SnowPreferences.shared
+        let style = prefs.mascotStyle
         let blink = (Int(animTick) % 210) > 204
+        let dancing = prefs.musicDance && MusicBeatMonitor.isPlaying
+        let danceY: CGFloat = dancing ? abs(sin(animTick * 0.26)) * 2.0 : 0
         let squash = bounceOffset * 0.45
+
+        ctx.saveGState()
+        ctx.translateBy(x: 0, y: danceY)
+        if dancing { ctx.rotate(by: sin(animTick * 0.13) * 0.05) }
 
         ctx.setStrokeColor(NSColor(calibratedRed: 0.44, green: 0.28, blue: 0.15, alpha: 1).cgColor)
         ctx.setLineWidth(1.7); ctx.setLineCap(.round)
@@ -1323,6 +1339,7 @@ final class SnowmanView: NSView {
         let neckY = 23.0 - squash * 0.7
         let headCenter = CGPoint(x: 0, y: 27.6 - squash * 0.8)
 
+        MascotStyleRenderer.drawOutfit(ctx, outfit: style.outfit, torsoCenter: CGPoint(x: 0, y: 17.6 - squash * 0.4), width: 13.8)
         MascotStyleRenderer.drawAccessory(ctx, accessory: style.accessory, neckCenter: CGPoint(x: 0, y: neckY))
         MascotStyleRenderer.drawFace(ctx, face: style.face, headCenter: headCenter, pupilOffset: pupilOffset, blink: blink)
 
@@ -1335,6 +1352,7 @@ final class SnowmanView: NSView {
         ctx.addPath(nose); ctx.fillPath()
 
         MascotStyleRenderer.drawHat(ctx, hat: style.hat, crownCenter: CGPoint(x: 0, y: 32.2 - squash * 0.8))
+        ctx.restoreGState()
     }
 
     private func drawRainUmbrella(_ ctx: CGContext) {
@@ -1690,7 +1708,7 @@ class SnowView: NSView {
 
     override func draw(_ dirty: NSRect) {
         let prefs = SnowPreferences.shared
-        guard prefs.isEnabled,
+        guard prefs.isEnabled, !isMeetingPaused,
               let ctx = NSGraphicsContext.current?.cgContext else { return }
         let theme = prefs.theme
 
@@ -1701,8 +1719,38 @@ class SnowView: NSView {
             ctx.addPath(cp); ctx.clip(using: .evenOdd)
         }
 
-        // 1. Surface Accumulations (Volumetric Snowdrifts / Glossy Puddles / Leaf Beds / Sand Dunes)
+        // 0. Atmospheric Corner Frost / Soft Rain Rainbow
         let rgb = CGColorSpaceCreateDeviceRGB()
+        if prefs.atmosphereFX {
+            if theme == .snow && prefs.flakeLimit >= 340 {
+                let frostGrad = CGGradient(
+                    colorsSpace: rgb,
+                    colors: [
+                        NSColor(calibratedRed: 0.84, green: 0.94, blue: 1.0, alpha: 0.16).cgColor,
+                        NSColor(calibratedRed: 0.80, green: 0.92, blue: 1.0, alpha: 0.0).cgColor
+                    ] as CFArray,
+                    locations: [0.0, 1.0]
+                )!
+                ctx.drawRadialGradient(frostGrad, startCenter: CGPoint(x: 0, y: menuBarH), startRadius: 4, endCenter: CGPoint(x: 0, y: menuBarH), endRadius: 210, options: [])
+                ctx.drawRadialGradient(frostGrad, startCenter: CGPoint(x: bounds.width, y: menuBarH), startRadius: 4, endCenter: CGPoint(x: bounds.width, y: menuBarH), endRadius: 210, options: [])
+            } else if theme == .rain && prefs.flakeLimit <= 260 {
+                let arcCenter = CGPoint(x: bounds.width * 0.78, y: menuBarH + 190)
+                let colors: [NSColor] = [
+                    NSColor(calibratedRed: 1.0, green: 0.35, blue: 0.35, alpha: 0.08),
+                    NSColor(calibratedRed: 1.0, green: 0.82, blue: 0.28, alpha: 0.08),
+                    NSColor(calibratedRed: 0.30, green: 0.86, blue: 0.55, alpha: 0.08),
+                    NSColor(calibratedRed: 0.32, green: 0.70, blue: 1.0, alpha: 0.08)
+                ]
+                for (idx, col) in colors.enumerated() {
+                    ctx.setStrokeColor(col.cgColor)
+                    ctx.setLineWidth(5.5)
+                    ctx.addArc(center: arcCenter, radius: 148 - CGFloat(idx) * 5.5, startAngle: .pi, endAngle: 0, clockwise: false)
+                    ctx.strokePath()
+                }
+            }
+        }
+
+        // 1. Surface Accumulations (Volumetric Snowdrifts / Glossy Puddles / Leaf Beds / Sand Dunes)
         let topGradColor: NSColor
         let botGradColor: NSColor
         let crestColor: NSColor?
@@ -2045,6 +2093,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var themeCancellable: AnyCancellable?
     var updateCancellable: AnyCancellable?
     var styleCancellable: AnyCancellable?
+    var liveWeatherCancellable: AnyCancellable?
     var globalMouseMonitor: Any?
     var localMouseMonitor: Any?
     var optionClickMonitor: Any?
@@ -2060,6 +2109,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         snowman = Snowman()
         pet = DesktopPet()
         activeMascotRef = snowman
+        MusicBeatMonitor.startIfNeeded()
 
         customizer.onStyleChanged = { [weak self] in
             self?.snowman?.view.needsDisplay = true
@@ -2108,8 +2158,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 self.updateStatusBarIcon(for: SnowPreferences.shared.theme)
             }
 
+        liveWeatherCancellable = SnowPreferences.shared.$liveWeatherSync
+            .receive(on: RunLoop.main)
+            .sink { enabled in
+                if enabled { LiveWeatherService.syncNow() }
+            }
+
         AnonymousTelemetry.ping(appVersion: appVersion, theme: SnowPreferences.shared.theme)
         Updater.check(silent: true)
+        Timer.scheduledTimer(withTimeInterval: 1800, repeats: true) { _ in
+            if SnowPreferences.shared.liveWeatherSync {
+                LiveWeatherService.syncNow()
+            }
+        }
         Timer.scheduledTimer(withTimeInterval: 14400, repeats: true) { _ in
             Updater.check(silent: true)
         }
@@ -2188,7 +2249,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func syncPopoverHeight() {
-        var h: CGFloat = 708
+        var h: CGFloat = 746
         if UpdateStateStore.shared.availableUpdate != nil { h += 74 }
         if AppInstallService.canOfferMoveToApplications() { h += 58 }
         popover?.contentSize = NSSize(width: 356, height: h)
@@ -2386,7 +2447,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         popoverVM.onMoveToApplications = { [weak self] in self?.performMoveToApplications() }
 
         popover = NSPopover()
-        popover.contentSize = NSSize(width: 356, height: 708)
+        popover.contentSize = NSSize(width: 356, height: 746)
         popover.behavior = .transient
         popover.animates = true
         popover.contentViewController = NSHostingController(rootView: SnowtopPopoverView(vm: popoverVM))
@@ -2516,11 +2577,54 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applyCursorSweepIfNeeded() {
+        let prefs = SnowPreferences.shared
+        let m = NSEvent.mouseLocation
+        let currCG = CGPoint(x: m.x, y: primaryHeight() - m.y)
+        defer { prevCursorCG = currCG }
+        guard prefs.cursorSweep && prefs.isEnabled && !isMeetingPaused,
+              let prev = prevCursorCG else { return }
+
+        let dx = currCG.x - prev.x
+        for w in wins where !w.excluded {
+            guard var p = piles[w.id] else { continue }
+            let ix = Int(currCG.x - w.rect.minX)
+            guard ix >= 4, ix < p.count - 4 else { continue }
+            if let spd = cursorSweepSpeed(prevPoint: prev, currPoint: currCG, windowRect: w.rect, pileAtX: p[ix]),
+               !covered(CGPoint(x: currCG.x, y: w.rect.minY + 1), above: w.zi) {
+                let rad = 10
+                var scooped: CGFloat = 0
+                for d in -rad...rad {
+                    let j = ix + d
+                    if j >= 1 && j < p.count - 1 {
+                        let factor = 0.14 * (1.0 - CGFloat(abs(d)) / CGFloat(rad + 1))
+                        let delta = p[j] * factor
+                        p[j] = max(0, p[j] - delta)
+                        scooped += delta
+                    }
+                }
+                if scooped > 0.3 {
+                    piles[w.id] = p
+                    spawnBurst(at: CGPoint(x: currCG.x, y: w.rect.minY - 2), count: min(4, max(1, Int(spd / 8))), theme: prefs.theme, kickX: dx * 0.35, upward: 2.0)
+                }
+                break
+            }
+        }
+    }
+
     var tickN = 0
     func tick() {
         guard let first = overlays.first else { return }
         let prev = wins.map { $0.rect }
         refreshWindows()
+        if isMeetingPaused {
+            shovel?.window.orderOut(nil)
+            snowman?.window.orderOut(nil)
+            pet?.window.orderOut(nil)
+            overlays.forEach { $0.1.needsDisplay = true }
+            return
+        }
+        applyCursorSweepIfNeeded()
         shovel?.update()
         snowman?.update()
         pet?.update()

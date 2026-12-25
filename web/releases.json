@@ -1,5 +1,20 @@
 [
   {
+    "tag_name": "v1.4.0",
+    "name": "v1.4.0",
+    "published_at": "2026-12-25T10:35:00Z",
+    "sha256": "7ff215eee48b5cb4a3f713fe093e3b23ce19d1b16887e181590c9744b1336145",
+    "body": "Гардероб одежды (свитер, шуба, худи, смокинг, жилет), 4 вида питомца (Котёнок, Корги, Пингвин, Лисёнок), танец под Spotify и Apple Music, синхронизация реальной погоды за окном (Open-Meteo), свайп-разгон сугробов курсором, авто-пауза на полноэкранных созвонах и презентациях, плюс лёгкий иней и радуга.",
+    "html_url": "https://github.com/LookForExcuses/snowtop/releases/tag/v1.4.0",
+    "assets": [
+      {
+        "name": "Snowtop-1.4.0.zip",
+        "sha256": "7ff215eee48b5cb4a3f713fe093e3b23ce19d1b16887e181590c9744b1336145",
+        "browser_download_url": "/downloads/Snowtop-1.4.0.zip"
+      }
+    ]
+  },
+  {
     "tag_name": "v1.3.0",
     "name": "v1.3.0",
     "published_at": "2026-12-24T19:15:00Z",

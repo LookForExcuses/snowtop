@@ -277,7 +277,7 @@ struct SnowtopPopoverView: View {
     }
 
     private var popoverHeight: CGFloat {
-        var h: CGFloat = 708
+        var h: CGFloat = 746
         if updateStore.availableUpdate != nil { h += 74 }
         if vm.canMoveToApplications { h += 58 }
         return h
@@ -531,6 +531,25 @@ struct SnowtopPopoverView: View {
                     Spacer(minLength: 4)
                     Toggle("Звуки", isOn: $prefs.soundEnabled)
                         .font(.system(size: 11.5, weight: .medium))
+                }
+
+                HStack(spacing: 8) {
+                    Toggle("Свайп мышью", isOn: $prefs.cursorSweep)
+                        .font(.system(size: 11, weight: .medium))
+                    Spacer(minLength: 2)
+                    Toggle("Танцы", isOn: $prefs.musicDance)
+                        .font(.system(size: 11, weight: .medium))
+                    Spacer(minLength: 2)
+                    Toggle("Иней/Радуга", isOn: $prefs.atmosphereFX)
+                        .font(.system(size: 11, weight: .medium))
+                }
+
+                HStack(spacing: 8) {
+                    Toggle("Пауза на созвоне", isOn: $prefs.autoPauseMeetings)
+                        .font(.system(size: 11, weight: .medium))
+                    Spacer(minLength: 4)
+                    Toggle("Погода за окном", isOn: $prefs.liveWeatherSync)
+                        .font(.system(size: 11, weight: .medium))
                 }
             }
 

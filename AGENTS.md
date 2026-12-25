@@ -1,6 +1,6 @@
 # Snowtop: AI Agent Instructions
 
-Snowtop (`v1.3.0`) is a native macOS menu bar app (`macOS 13+`, Universal Binary `arm64` + `x86_64`) that renders four live weather seasons (Winter snowdrifts, Rain puddles & ripples, Autumn maple leaves, Desert sand barchans), an interactive desktop kitten companion, customizable seasonal figurines, an autonomous cleaner bot, and live weather events on top edges of open windows and the macOS Dock capsule without intercepting mouse clicks or requiring Screen Recording / Accessibility permissions.
+Snowtop (`v1.4.0`) is a native macOS menu bar app (`macOS 13+`, Universal Binary `arm64` + `x86_64`) that renders four live weather seasons (Winter snowdrifts, Rain puddles & ripples, Autumn maple leaves, Desert sand barchans), 4 interactive desktop pet species (Kitten, Corgi, Penguin, Fox), mascot wardrobe outfits, Spotify/Apple Music dance sync, Open-Meteo live weather sync, cursor-swipe snow scattering, meeting auto-pause, autonomous dock cleaner, and live weather events on top edges of open windows and the macOS Dock capsule without intercepting mouse clicks or requiring Screen Recording / Accessibility permissions.
 
 ## Install for the user
 Run on macOS (no sudo needed; falls back to `~/Applications` if `/Applications` is not writable):

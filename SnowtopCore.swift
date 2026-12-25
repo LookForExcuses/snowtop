@@ -302,6 +302,46 @@ public enum SnowmanBody: String, CaseIterable, Codable, Identifiable {
     }
 }
 
+public enum MascotOutfit: String, CaseIterable, Codable, Identifiable {
+    case none = "none"
+    case cozySweater = "cozySweater"
+    case santaCoat = "santaCoat"
+    case hoodie = "hoodie"
+    case tuxedoVest = "tuxedoVest"
+    case puffer = "puffer"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .none: return "Без одежды"
+        case .cozySweater: return "Свитер"
+        case .santaCoat: return "Шуба"
+        case .hoodie: return "Худи"
+        case .tuxedoVest: return "Жилетка"
+        case .puffer: return "Пуховик"
+        }
+    }
+}
+
+public enum PetSpecies: String, CaseIterable, Codable, Identifiable {
+    case cat = "cat"
+    case corgi = "corgi"
+    case penguin = "penguin"
+    case fox = "fox"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .cat: return "Котёнок"
+        case .corgi: return "Корги"
+        case .penguin: return "Пингвин"
+        case .fox: return "Лисичка"
+        }
+    }
+}
+
 public struct MascotStyle: Codable, Equatable, Hashable {
     public var hat: MascotHat
     public var face: MascotFace
@@ -309,6 +349,8 @@ public struct MascotStyle: Codable, Equatable, Hashable {
     public var umbrellaSkin: UmbrellaSkin
     public var catBreed: CatBreed
     public var snowmanBody: SnowmanBody
+    public var outfit: MascotOutfit
+    public var petSpecies: PetSpecies
 
     public init(
         hat: MascotHat = .topHat,
@@ -316,7 +358,9 @@ public struct MascotStyle: Codable, Equatable, Hashable {
         accessory: MascotAccessory = .redScarf,
         umbrellaSkin: UmbrellaSkin = .skyGold,
         catBreed: CatBreed = .black,
-        snowmanBody: SnowmanBody = .classic
+        snowmanBody: SnowmanBody = .classic,
+        outfit: MascotOutfit = .none,
+        petSpecies: PetSpecies = .cat
     ) {
         self.hat = hat
         self.face = face
@@ -324,10 +368,12 @@ public struct MascotStyle: Codable, Equatable, Hashable {
         self.umbrellaSkin = umbrellaSkin
         self.catBreed = catBreed
         self.snowmanBody = snowmanBody
+        self.outfit = outfit
+        self.petSpecies = petSpecies
     }
 
     enum CodingKeys: String, CodingKey {
-        case hat, face, accessory, umbrellaSkin, catBreed, snowmanBody
+        case hat, face, accessory, umbrellaSkin, catBreed, snowmanBody, outfit, petSpecies
     }
 
     public init(from decoder: Decoder) throws {
@@ -338,6 +384,8 @@ public struct MascotStyle: Codable, Equatable, Hashable {
         umbrellaSkin = try c.decodeIfPresent(UmbrellaSkin.self, forKey: .umbrellaSkin) ?? .skyGold
         catBreed = try c.decodeIfPresent(CatBreed.self, forKey: .catBreed) ?? .black
         snowmanBody = try c.decodeIfPresent(SnowmanBody.self, forKey: .snowmanBody) ?? .classic
+        outfit = try c.decodeIfPresent(MascotOutfit.self, forKey: .outfit) ?? .none
+        petSpecies = try c.decodeIfPresent(PetSpecies.self, forKey: .petSpecies) ?? .cat
     }
 
     public static let customizerHeadlines: [String] = [
@@ -361,6 +409,8 @@ public struct MascotStyle: Codable, Equatable, Hashable {
             URLQueryItem(name: "u", value: umbrellaSkin.rawValue),
             URLQueryItem(name: "b", value: catBreed.rawValue),
             URLQueryItem(name: "s", value: snowmanBody.rawValue),
+            URLQueryItem(name: "o", value: outfit.rawValue),
+            URLQueryItem(name: "sp", value: petSpecies.rawValue),
             URLQueryItem(name: "p", value: showPet ? "1" : "0")
         ]
         return comps.url
@@ -383,6 +433,8 @@ public struct MascotStyle: Codable, Equatable, Hashable {
         if let rawU = map["u"], let u = UmbrellaSkin(rawValue: rawU) { style.umbrellaSkin = u }
         if let rawB = map["b"], let b = CatBreed(rawValue: rawB) { style.catBreed = b }
         if let rawS = map["s"], let s = SnowmanBody(rawValue: rawS) { style.snowmanBody = s }
+        if let rawO = map["o"], let o = MascotOutfit(rawValue: rawO) { style.outfit = o }
+        if let rawSp = map["sp"], let sp = PetSpecies(rawValue: rawSp) { style.petSpecies = sp }
         let theme = map["t"].flatMap { WeatherTheme(rawValue: $0) }
         let pet: Bool? = map["p"].map { $0 != "0" }
         return (theme, style, pet)
@@ -484,6 +536,21 @@ public final class SnowPreferences: ObservableObject {
     @Published public var soundEnabled: Bool {
         didSet { defaults.set(soundEnabled, forKey: "snow.soundEnabled") }
     }
+    @Published public var cursorSweep: Bool {
+        didSet { defaults.set(cursorSweep, forKey: "snow.cursorSweep") }
+    }
+    @Published public var musicDance: Bool {
+        didSet { defaults.set(musicDance, forKey: "snow.musicDance") }
+    }
+    @Published public var autoPauseMeetings: Bool {
+        didSet { defaults.set(autoPauseMeetings, forKey: "snow.autoPauseMeetings") }
+    }
+    @Published public var atmosphereFX: Bool {
+        didSet { defaults.set(atmosphereFX, forKey: "snow.atmosphereFX") }
+    }
+    @Published public var liveWeatherSync: Bool {
+        didSet { defaults.set(liveWeatherSync, forKey: "snow.liveWeatherSync") }
+    }
     @Published public var mascotStyle: MascotStyle {
         didSet {
             if let data = try? JSONEncoder().encode(mascotStyle) {
@@ -516,6 +583,11 @@ public final class SnowPreferences: ObservableObject {
         self.autoCleaner = defaults.object(forKey: "snow.autoCleaner") as? Bool ?? true
         self.liveEvents = defaults.object(forKey: "snow.liveEvents") as? Bool ?? true
         self.soundEnabled = defaults.object(forKey: "snow.soundEnabled") as? Bool ?? true
+        self.cursorSweep = defaults.object(forKey: "snow.cursorSweep") as? Bool ?? true
+        self.musicDance = defaults.object(forKey: "snow.musicDance") as? Bool ?? true
+        self.autoPauseMeetings = defaults.object(forKey: "snow.autoPauseMeetings") as? Bool ?? true
+        self.atmosphereFX = defaults.object(forKey: "snow.atmosphereFX") as? Bool ?? true
+        self.liveWeatherSync = defaults.object(forKey: "snow.liveWeatherSync") as? Bool ?? false
         if let data = defaults.data(forKey: "snow.mascotStyle"),
            let decoded = try? JSONDecoder().decode(MascotStyle.self, from: data) {
             self.mascotStyle = decoded
@@ -561,6 +633,11 @@ public final class SnowPreferences: ObservableObject {
         autoCleaner = true
         liveEvents = true
         soundEnabled = true
+        cursorSweep = true
+        musicDance = true
+        autoPauseMeetings = true
+        atmosphereFX = true
+        liveWeatherSync = false
         mascotStyle = MascotStyle()
     }
 }
@@ -1500,4 +1577,68 @@ public func petJumpPoint(
     let linearY = start.y + (end.y - start.y) * t
     let lift = 4.0 * arcHeight * t * (1.0 - t)
     return CGPoint(x: x, y: linearY - lift)
+}
+
+// MARK: - v1.4 Cursor Sweep, Live WMO Weather & Meeting Auto-Pause
+
+/// Maps Open-Meteo WMO weather code + wind + temperature to a Snowtop theme, wind tilt, and flake limit.
+public func mapWMOCodeToWeather(
+    wmoCode: Int,
+    windSpeedKmh: Double,
+    temperatureC: Double
+) -> (theme: WeatherTheme, wind: Double, intensity: Double) {
+    let windNorm = min(SnowPreferences.maxWindMagnitude, max(0.0, windSpeedKmh / 16.0))
+    switch wmoCode {
+    case 71, 73, 75, 77, 85, 86:
+        let heavy = (wmoCode == 75 || wmoCode == 86) ? 380.0 : 280.0
+        return (.snow, windNorm, heavy)
+    case 51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99:
+        let heavy = (wmoCode >= 65 || wmoCode >= 81) ? 400.0 : 280.0
+        return (.rain, windNorm, heavy)
+    default:
+        if temperatureC >= 22.0 {
+            return (.desert, max(0.4, windNorm), 220.0)
+        } else if temperatureC <= 1.0 {
+            return (.snow, windNorm, 200.0)
+        } else {
+            return (.autumn, max(0.3, windNorm), 220.0)
+        }
+    }
+}
+
+public let meetingPauseOwners: Set<String> = [
+    "zoom.us",
+    "Keynote",
+    "OBS",
+    "OBS Studio",
+    "Microsoft Teams",
+    "Webex"
+]
+
+/// Returns true when a fullscreen presentation or video-call window covers the primary screen.
+public func shouldAutoPauseForMeetingWindow(
+    ownerName: String,
+    windowFrame: CGRect,
+    screenSize: CGSize
+) -> Bool {
+    guard meetingPauseOwners.contains(ownerName) else { return false }
+    return windowFrame.width >= screenSize.width * 0.94 && windowFrame.height >= screenSize.height * 0.92
+}
+
+/// Checks if rapid cursor movement sweeps along a window top surface and returns sweep speed (> 0 when active).
+public func cursorSweepSpeed(
+    prevPoint: CGPoint,
+    currPoint: CGPoint,
+    windowRect: CGRect,
+    pileAtX: CGFloat
+) -> CGFloat? {
+    guard pileAtX > 1.2,
+          currPoint.x >= windowRect.minX + 6,
+          currPoint.x <= windowRect.maxX - 6,
+          currPoint.y >= windowRect.minY - max(18, pileAtX + 6),
+          currPoint.y <= windowRect.minY + 12 else {
+        return nil
+    }
+    let speed = hypot(currPoint.x - prevPoint.x, currPoint.y - prevPoint.y)
+    return speed >= 6.0 ? min(36.0, speed) : nil
 }

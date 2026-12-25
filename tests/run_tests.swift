@@ -402,8 +402,8 @@ struct TestRunner {
             }
         }
 
-        let distZip = repoRoot.appendingPathComponent("dist/Snowtop-1.3.0.zip")
-        let webZip = repoRoot.appendingPathComponent("web/downloads/Snowtop-1.3.0.zip")
+        let distZip = repoRoot.appendingPathComponent("dist/Snowtop-1.4.0.zip")
+        let webZip = repoRoot.appendingPathComponent("web/downloads/Snowtop-1.4.0.zip")
         if fm.fileExists(atPath: distZip.path) && fm.fileExists(atPath: webZip.path) {
             func sha256Hex(_ url: URL) -> String {
                 let p = Process()
@@ -418,14 +418,14 @@ struct TestRunner {
             }
             let distHash = sha256Hex(distZip)
             let webHash = sha256Hex(webZip)
-            expect(!distHash.isEmpty && distHash == webHash, "dist/Snowtop-1.3.0.zip and web/downloads/Snowtop-1.3.0.zip have identical SHA-256 (\(distHash))")
+            expect(!distHash.isEmpty && distHash == webHash, "dist/Snowtop-1.4.0.zip and web/downloads/Snowtop-1.4.0.zip have identical SHA-256 (\(distHash))")
 
             let indexHTML = try! String(contentsOf: repoRoot.appendingPathComponent("web/index.html"), encoding: .utf8)
             let releasesJSON = try! String(contentsOf: repoRoot.appendingPathComponent("web/releases.json"), encoding: .utf8)
             let readmeMD = try! String(contentsOf: repoRoot.appendingPathComponent("README.md"), encoding: .utf8)
-            expect(indexHTML.contains(distHash), "web/index.html displays exact SHA-256 of Snowtop-1.3.0.zip")
-            expect(releasesJSON.contains(distHash), "web/releases.json records exact SHA-256 of Snowtop-1.3.0.zip")
-            expect(readmeMD.contains(distHash), "README.md documents exact SHA-256 of Snowtop-1.3.0.zip")
+            expect(indexHTML.contains(distHash), "web/index.html displays exact SHA-256 of Snowtop-1.4.0.zip")
+            expect(releasesJSON.contains(distHash), "web/releases.json records exact SHA-256 of Snowtop-1.4.0.zip")
+            expect(readmeMD.contains(distHash), "README.md documents exact SHA-256 of Snowtop-1.4.0.zip")
         }
 
         // 14. v1.3 MascotStyle customization, breeds, bodies, deep-link share codec, eye-tracking, jump arc & snowball physics
@@ -433,7 +433,7 @@ struct TestRunner {
         expect(CatBreed.allCases.count == 6 && SnowmanBody.allCases.count == 4, "6 cat breeds and 4 snowman body styles available")
         expect(prefs.showPet && prefs.autoCleaner && prefs.liveEvents && prefs.soundEnabled, "v1.3 live pet, autoCleaner, liveEvents and soundEnabled default to true")
 
-        let customStyle = MascotStyle(hat: .santaHat, face: .cool, accessory: .stripedScarf, umbrellaSkin: .berryRose, catBreed: .siamese, snowmanBody: .golden)
+        let customStyle = MascotStyle(hat: .santaHat, face: .cool, accessory: .stripedScarf, umbrellaSkin: .berryRose, catBreed: .siamese, snowmanBody: .golden, outfit: .hoodie, petSpecies: .corgi)
         prefs.mascotStyle = customStyle
         prefs.showPet = false
         prefs.autoCleaner = false
@@ -473,6 +473,45 @@ struct TestRunner {
         expect(hitY != nil && abs(hitY! - 152) < 0.1, "Snowball impacts top of snowdrift at windowTop - pileHeight")
         let missOutside = snowballSurfaceImpact(prevY: 145, currY: 155, ballX: 150, windowRect: targetWin, pileAtX: 8, menuBarH: 33, isDock: false)
         expect(missOutside == nil, "Snowball outside window X range passes without impact")
+
+        // 15. v1.4 Outfit, PetSpecies, Live Weather WMO mapping, CursorSweep, Meeting Auto-Pause & AtmosphereFX
+        expect(MascotOutfit.allCases.count == 6 && PetSpecies.allCases.count == 4, "6 mascot outfits and 4 desktop pet species available in v1.4")
+        expect(reloadedV13.cursorSweep && reloadedV13.musicDance && reloadedV13.autoPauseMeetings && reloadedV13.atmosphereFX && !reloadedV13.liveWeatherSync, "v1.4 cursorSweep, musicDance, autoPauseMeetings and atmosphereFX default to true while liveWeatherSync is opt-in")
+
+        reloadedV13.cursorSweep = false
+        reloadedV13.musicDance = false
+        reloadedV13.autoPauseMeetings = false
+        reloadedV13.atmosphereFX = false
+        reloadedV13.liveWeatherSync = true
+        let reloadedV14 = SnowPreferences(defaults: defaults)
+        expect(!reloadedV14.cursorSweep && !reloadedV14.musicDance && !reloadedV14.autoPauseMeetings && !reloadedV14.atmosphereFX && reloadedV14.liveWeatherSync, "v1.4 preferences persist across reload")
+        reloadedV14.resetWeather()
+        expect(reloadedV14.cursorSweep && reloadedV14.musicDance && reloadedV14.autoPauseMeetings && reloadedV14.atmosphereFX && !reloadedV14.liveWeatherSync, "resetWeather restores v1.4 defaults")
+
+        let clearWarm = mapWMOCodeToWeather(wmoCode: 0, windSpeedKmh: 12.0, temperatureC: 27.0)
+        expect(clearWarm.theme == .desert && clearWarm.wind > 0.7, "WMO code 0 warm maps to desert sun theme")
+        let modRain = mapWMOCodeToWeather(wmoCode: 63, windSpeedKmh: 8.0, temperatureC: 14.0)
+        expect(modRain.theme == .rain && modRain.intensity == 280.0, "WMO code 63 (moderate rain) maps to rain theme")
+        let snowFall = mapWMOCodeToWeather(wmoCode: 73, windSpeedKmh: 16.0, temperatureC: -2.0)
+        expect(snowFall.theme == .snow && snowFall.intensity == 280.0, "WMO code 73 (snowfall) maps to snow theme")
+        let mildClouds = mapWMOCodeToWeather(wmoCode: 3, windSpeedKmh: 10.0, temperatureC: 12.0)
+        expect(mildClouds.theme == .autumn, "WMO code 3 (overcast mild) maps to autumn wind/leaves theme")
+
+        let fsFrame = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let normalFrame = CGRect(x: 100, y: 100, width: 800, height: 600)
+        let meetingScreenSize = CGSize(width: 1440, height: 900)
+        expect(shouldAutoPauseForMeetingWindow(ownerName: "zoom.us", windowFrame: fsFrame, screenSize: meetingScreenSize), "Fullscreen Zoom triggers meeting auto-pause")
+        expect(shouldAutoPauseForMeetingWindow(ownerName: "Keynote", windowFrame: fsFrame, screenSize: meetingScreenSize), "Fullscreen Keynote triggers presentation auto-pause")
+        expect(!shouldAutoPauseForMeetingWindow(ownerName: "zoom.us", windowFrame: normalFrame, screenSize: meetingScreenSize), "Windowed Zoom does not trigger auto-pause")
+        expect(!shouldAutoPauseForMeetingWindow(ownerName: "Safari", windowFrame: fsFrame, screenSize: meetingScreenSize), "Fullscreen non-meeting app does not trigger auto-pause")
+
+        let sweepRect = CGRect(x: 100, y: 200, width: 400, height: 300)
+        let fastSweep = cursorSweepSpeed(prevPoint: CGPoint(x: 180, y: 198), currPoint: CGPoint(x: 200, y: 198), windowRect: sweepRect, pileAtX: 8.0)
+        expect(fastSweep != nil && abs(fastSweep! - 20.0) < 0.01, "Fast cursor swipe across window roof returns positive sweep speed")
+        let slowMove = cursorSweepSpeed(prevPoint: CGPoint(x: 180, y: 198), currPoint: CGPoint(x: 182, y: 198), windowRect: sweepRect, pileAtX: 8.0)
+        expect(slowMove == nil, "Slow cursor movement does not trigger cursor sweep")
+        let noPileSweep = cursorSweepSpeed(prevPoint: CGPoint(x: 180, y: 198), currPoint: CGPoint(x: 220, y: 198), windowRect: sweepRect, pileAtX: 0.4)
+        expect(noPileSweep == nil, "Cursor sweep does not trigger when pile is flat")
 
         print("ALL TESTS PASSED")
     }

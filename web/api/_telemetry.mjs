@@ -1,7 +1,7 @@
 import { list, put } from '@vercel/blob';
 import { geolocation } from '@vercel/functions';
 
-export const LATEST_VERSION = '1.3.0';
+export const LATEST_VERSION = '1.4.0';
 export const CRITICAL_BELOW_VERSION = '1.2.0';
 export const GITHUB_REPO = 'LookForExcuses/snowtop';
 export const GITHUB_LATEST_ZIP = `https://github.com/${GITHUB_REPO}/releases/latest/download/Snowtop-${LATEST_VERSION}.zip`;

@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/LookForExcuses/snowtop/releases/latest"><img src="https://img.shields.io/badge/release-v1.3.0-56C2FF?style=flat-square&labelColor=0D1117" alt="Release v1.3.0"></a>
+  <a href="https://github.com/LookForExcuses/snowtop/releases/latest"><img src="https://img.shields.io/badge/release-v1.4.0-56C2FF?style=flat-square&labelColor=0D1117" alt="Release v1.4.0"></a>
   <a href="https://snowtop-chi.vercel.app"><img src="https://img.shields.io/badge/website-snowtop--chi.vercel.app-38BDF8?style=flat-square&labelColor=0D1117" alt="Website"></a>
   <img src="https://img.shields.io/badge/macOS-13.0%2B-94A3B8?style=flat-square&labelColor=0D1117" alt="macOS 13+">
   <img src="https://img.shields.io/badge/arch-Apple_Silicon_%26_Intel-94A3B8?style=flat-square&labelColor=0D1117" alt="Universal Binary">
@@ -56,8 +56,8 @@ curl -fsSL https://raw.githubusercontent.com/LookForExcuses/snowtop/main/install
 
 ### Way 2: Manual `.zip` download (macOS Sequoia & Tahoe Gatekeeper guide)
 
-1. Download `Snowtop-1.3.0.zip` from the [Official Website](https://snowtop-chi.vercel.app) or [GitHub Releases](https://github.com/LookForExcuses/snowtop/releases/latest).
-   - **SHA-256 (`Snowtop-1.3.0.zip`)**: `8a18a09f0e073453d0967583a2516008685c51e459424f9a33b9da206fad6d98`
+1. Download `Snowtop-1.4.0.zip` from the [Official Website](https://snowtop-chi.vercel.app) or [GitHub Releases](https://github.com/LookForExcuses/snowtop/releases/latest).
+   - **SHA-256 (`Snowtop-1.4.0.zip`)**: `7ff215eee48b5cb4a3f713fe093e3b23ce19d1b16887e181590c9744b1336145`
 2. Unzip and drag `Snowtop.app` into `/Applications` so it stays installed after reboot and enables Launch at Login automatically (if launched from `~/Downloads` or `AppTranslocation`, Snowtop also offers a 1-click move to `/Applications`).
 3. In **macOS 15 Sequoia / macOS 26 Tahoe**, Apple removed the old right-click Open shortcut for non-notarized browser downloads:
    - When macOS shows *"“Snowtop” Not Opened"* (*«Файл „Snowtop“ не был открыт»*), click **Done** (*«Готово»*, do not click *Move to Trash*).
@@ -76,8 +76,9 @@ curl -fsSL https://raw.githubusercontent.com/LookForExcuses/snowtop/main/install
   - **Rain (`Дождь`)**: Slanted rain streaks reactive to wind angle, glossy translucent puddles with expanding surface ripples, a customizable **Miniature Umbrella** that physically deflects falling drops, and a **Rubber Squeegee**.
   - **Autumn (`Осень`)**: 2.5D tumbling maple leaves in five warm hues settling onto window edges beside a breathing **Hedgehog** and **Wooden Fan Rake**.
   - **Desert (`Пустыня`)**: Wind-sculpted golden sand barchans, a **Blooming Saguaro Cactus**, an **Archaeologist Brush**, and a rolling, hopping **Tumbleweed** (`перекати-поле`).
-- **Interactive Desktop Kitten (`DesktopPet`)**: Choose from **6 cat breeds** (*Чёрный, Рыжий, Снежный, Трёхцветный, Сиамский, Смокинг*). Tracks your mouse cursor with live eye movement, walks across window roofs, leaps in parabolic arcs between open windows, types on a glowing mini-keyboard, plays with snowballs, hunts snowmen, sleeps curled up, and purrs on click.
-- **Pop-up Customizer & Viral Share Card (`Стиль и шапки`)**: Click the Snowman or double-click the Kitten to mix **12 hats**, **6 faces**, **6 scarves/decor**, **4 snowman bodies**, and **4 umbrella skins**, or copy a PNG postcard + `snowtop://pet?...` link with **`Отправить другу!`**.
+- **Interactive Desktop Pet (`DesktopPet`) & Wardrobe (`Одежда` + `Вид питомца`)**: Choose from **4 pet species** (*Котёнок, Корги, Пингвин, Лисёнок*) and **6 cat breeds** (*Чёрный, Рыжий, Снежный, Трёхцветный, Сиамский, Смокинг*), dress up mascots in **6 outfits** (*Свитер, Шуба, Худи, Смокинг, Жилет*), and dance to live **Spotify / Apple Music** playback.
+- **Live Weather Sync, Cursor Sweep & Meeting Auto-Pause**: Optional real-time local weather sync via Open-Meteo (`Погода за окном`), cursor-swipe scattering across window piles without blocking clicks, subtle frost glow & rain rainbow (`Иней/Радуга`), and automatic pause during fullscreen Zoom, Keynote, OBS, Teams, or Webex sessions.
+- **Pop-up Customizer & Viral Share Card (`Стиль и шапки`)**: Click the Snowman or double-click the Pet to mix **12 hats**, **6 faces**, **6 scarves/decor**, **6 outfits**, **4 snowman bodies**, and **4 umbrella skins**, or copy a PNG postcard + `snowtop://pet?...` link with **`Отправить другу!`**.
 - **Autonomous Dock Cleaner, Snowball Builder & Live Events**: A seasonal cleaner bot (yellow snowplow, rubber duck, leaf tractor, sand buggy) clears excess piles automatically; press **`Option + Click`** (`Option + Shift + Click` for a 2-ball snowman pair) to throw bouncing snowballs; enjoy periodic Santa sleigh flybys, playful mini-Yeti, elves, and paper boats, plus optional gentle synthesized sound effects (`AVAudioEngine`).
 - **macOS Dock Capsule Wrapping & Click-Through Precision**: Every drift, puddle, leaf, and falling particle passes mouse clicks straight through (`ignoresMouseEvents = true`), while one-click App Exclusions shield work windows cleanly.
 
@@ -98,8 +99,8 @@ Watch the 24-second Cinetic launch film and test all 4 seasons live in your brow
 Snowtop compiles directly with Xcode Command Line Tools (`swiftc`, AppKit, SwiftUI) with zero external Swift dependencies.
 
 ```sh
-# Build universal binary (dist/Snowtop.app + dist/Snowtop-1.3.0.zip)
-sh scripts/build.sh 1.3.0
+# Build universal binary (dist/Snowtop.app + dist/Snowtop-1.4.0.zip)
+sh scripts/build.sh 1.4.0
 
 # Run core physics, wind vector, umbrella collision, Dock wrapping, customization, and telemetry unit tests
 swiftc -parse-as-library SnowtopCore.swift tests/run_tests.swift -o /tmp/snowtop_tests && /tmp/snowtop_tests && rm -f /tmp/snowtop_tests

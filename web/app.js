@@ -515,6 +515,8 @@
   const spLblTool = document.getElementById('sp-lbl-tool');
   const spChkSnowman = document.getElementById('sp-chk-snowman');
   const spLblMascot = document.getElementById('sp-lbl-mascot');
+  const spChkPet = document.getElementById('sp-chk-pet');
+  const spChkCleaner = document.getElementById('sp-chk-cleaner');
   const spBtnSweep = document.getElementById('sp-btn-sweep');
   const spBtnClear = document.getElementById('sp-btn-clear');
 
@@ -612,6 +614,8 @@
       dockSnowPref: true,
       showShovel: true,
       showSnowman: true,
+      showPet: true,
+      autoCleaner: true,
       exclDia: false,
       exclTg: false,
       exclCode: false,
@@ -648,6 +652,10 @@
     let ripples = [];
     let bursts = [];
     let tumbleweeds = [];
+    const pointerPt = { x: W * 0.56, y: H * 0.48 };
+    const simPet = { x: 460, y: 82, dir: 1, blink: 0, stride: 0 };
+    const simCleaner = { x: 730, y: 120, dir: 1 };
+    let simBalls = [];
 
     const shovel = {
       x: codeWin.x + 440,
@@ -890,7 +898,7 @@
       if (state.scene === 'dock') {
         modeCaption.textContent = `${meta.name} на панели Dock: окна скрыты (Cmd+H), осадки плавно огибают закруглённые края капсулы`;
       } else if (state.scene === 'popover') {
-        modeCaption.textContent = 'Нативное окно Snowtop v1.3: переключайте сезоны, питомца-котёнка, авто-уборщик и стиль фигурок';
+        modeCaption.textContent = 'Нативное окно Snowtop v1.4: переключайте сезоны, питомца-котёнка, авто-уборщик и стиль фигурок (клик по небу бросает снежок)';
       } else if (state.scene === 'excluded' || state.exclDia) {
         modeCaption.textContent = 'Щит исключений (z-order): поверх окна Dia Browser нет ни частиц, ни сугробов задних окон';
       } else {
@@ -1179,6 +1187,18 @@
         renderSim();
       });
     }
+    if (spChkPet) {
+      spChkPet.addEventListener('change', () => {
+        state.showPet = spChkPet.checked;
+        renderSim();
+      });
+    }
+    if (spChkCleaner) {
+      spChkCleaner.addEventListener('change', () => {
+        state.autoCleaner = spChkCleaner.checked;
+        renderSim();
+      });
+    }
 
     if (spBtnSweep) {
       spBtnSweep.addEventListener('click', () => {
@@ -1260,6 +1280,21 @@
             return;
           }
         }
+        // Empty desktop / content click drops a bouncing snowball or seasonal projectile
+        if (state.weatherEnabled) {
+          simBalls.push({
+            x: pt.x,
+            y: Math.max(12, pt.y - 34),
+            vx: (Math.random() - 0.5) * 1.8,
+            vy: -1.4,
+            r: 6.2,
+            bounces: 0,
+            life: 0,
+            theme: state.theme
+          });
+          if (simBalls.length > 14) simBalls.shift();
+          spawnBurst(pt.x, Math.max(12, pt.y - 24), 4, 0);
+        }
       }
     });
 
@@ -1283,6 +1318,8 @@
 
     simCanvas.addEventListener('pointermove', (evt) => {
       const pt = toCanvasPt(evt);
+      pointerPt.x = pt.x;
+      pointerPt.y = pt.y;
       if (!dragKind) {
         const hoverHit =
           (state.showShovel && exclWin.alpha < 0.4 && nearPoint(pt, shovel.x, shovel.y - 12, 26)) ||
@@ -1423,6 +1460,87 @@
 
       if (state.showShovel && !shovel.sweeping) syncFigure(shovel, state.theme === 'rain' ? 0 : 2.6, state.theme === 'rain');
       if (state.showSnowman) syncFigure(snowman, state.theme === 'rain' ? 0 : 3.0, state.theme === 'rain');
+
+      // v1.4 Live Pet patrol & cursor eye tracking + Auto-Cleaner patrol + Bouncing snowballs
+      const petSurf = (codeWin.alpha < 0.3 && dockActive) ? dock : (state.frontWin === 'tg' ? tgWin : codeWin);
+      if (state.showPet && state.weatherEnabled && exclWin.alpha < 0.75) {
+        const minPX = petSurf.x + 28;
+        const maxPX = petSurf.x + petSurf.w - 28;
+        if (simPet.x < minPX || simPet.x > maxPX) {
+          simPet.x = Math.max(minPX, Math.min(maxPX, simPet.x));
+        }
+        simPet.x += simPet.dir * 0.72;
+        if (simPet.x >= maxPX) { simPet.x = maxPX; simPet.dir = -1; }
+        else if (simPet.x <= minPX) { simPet.x = minPX; simPet.dir = 1; }
+        simPet.stride += 0.16;
+        if (state.simTick % 190 === 0) simPet.blink = 8;
+        else if (simPet.blink > 0) simPet.blink -= 1;
+        const pArr = petSurf === dock ? dockPile : petSurf.pile;
+        const pix = Math.max(0, Math.min(pArr.length - 1, Math.round(simPet.x - petSurf.x)));
+        const hop = Math.abs(Math.sin(simPet.stride)) * 1.4;
+        simPet.y = petSurf.y - (state.theme === 'rain' ? 0 : (pArr[pix] || 0) * 0.6) - hop;
+      }
+
+      const cleanSurf = (codeWin.alpha < 0.3 && dockActive) ? dock : (tgWin.alpha > 0.5 ? tgWin : codeWin);
+      if (state.autoCleaner && state.weatherEnabled && exclWin.alpha < 0.75) {
+        const minCX = cleanSurf.x + 26;
+        const maxCX = cleanSurf.x + cleanSurf.w - 26;
+        if (simCleaner.x < minCX || simCleaner.x > maxCX) {
+          simCleaner.x = Math.max(minCX, Math.min(maxCX, simCleaner.x));
+        }
+        simCleaner.x += simCleaner.dir * 1.1;
+        if (simCleaner.x >= maxCX) { simCleaner.x = maxCX; simCleaner.dir = -1; }
+        else if (simCleaner.x <= minCX) { simCleaner.x = minCX; simCleaner.dir = 1; }
+        const cArr = cleanSurf === dock ? dockPile : cleanSurf.pile;
+        const cix = Math.max(0, Math.min(cArr.length - 1, Math.round(simCleaner.x - cleanSurf.x)));
+        let shaved = false;
+        for (let d = -12; d <= 12; d++) {
+          const j = cix + d;
+          if (j >= 0 && j < cArr.length && cArr[j] > 1.2) {
+            cArr[j] = Math.max(0, cArr[j] - 1.1);
+            shaved = true;
+          }
+        }
+        if (shaved && state.simTick % 4 === 0) {
+          spawnBurst(simCleaner.x + simCleaner.dir * 10, cleanSurf.y - 4, 1, simCleaner.dir * 2.5);
+        }
+        simCleaner.y = cleanSurf.y + 1;
+      }
+
+      for (let bi = simBalls.length - 1; bi >= 0; bi--) {
+        const b = simBalls[bi];
+        b.vy += 0.34;
+        b.x += b.vx;
+        b.y += b.vy;
+        b.life += 1;
+        const surfaces = [
+          ...(codeWin.alpha > 0.5 && !state.exclCode ? [{ s: codeWin, isDock: false }] : []),
+          ...(tgWin.alpha > 0.5 && !state.exclTg ? [{ s: tgWin, isDock: false }] : []),
+          ...(dockActive ? [{ s: dock, isDock: true }] : [])
+        ];
+        if (b.vy > 0) {
+          for (const item of surfaces) {
+            const surf = item.s;
+            if (b.x >= surf.x + 8 && b.x <= surf.x + surf.w - 8 && b.y >= surf.y - 4 && b.y <= surf.y + 16) {
+              b.y = surf.y - 4;
+              b.vy = -b.vy * 0.56;
+              b.vx *= 0.85;
+              b.bounces += 1;
+              const arr = item.isDock ? dockPile : surf.pile;
+              const hitIdx = Math.round(b.x - surf.x);
+              for (let d = -10; d <= 10; d++) {
+                const j = hitIdx + d;
+                if (j >= 0 && j < arr.length) arr[j] = Math.max(0, arr[j] * 0.45);
+              }
+              spawnBurst(b.x, surf.y - 2, 3, b.vx);
+              break;
+            }
+          }
+        }
+        if (b.bounces >= 3 || b.y > H + 30 || b.life > 240) {
+          simBalls.splice(bi, 1);
+        }
+      }
 
       if (reducedMotion || !state.weatherEnabled) return;
 
@@ -2021,7 +2139,7 @@
 
       // Chat Bubbles
       const bubbles = [
-        { me: false, yOff: 56, w: 300, h: 48, l1: 'Проверил Snowtop v1.3 на двух окнах', l2: 'Котёнок следит за мышкой и прыгает по окнам' },
+        { me: false, yOff: 56, w: 300, h: 48, l1: 'Проверил Snowtop v1.4 на двух окнах', l2: 'Питомец следит за мышкой, уборщик чистит крыши' },
         { me: true, yOff: 118, w: 286, h: 48, l1: 'Добавили дождь, осень и пустыню', l2: 'Плюс наклон ветра и живые порывы' },
         { me: false, yOff: 180, w: 262, h: 36, l1: 'И клики по чату проходят насквозь', l2: '' }
       ];
@@ -2128,10 +2246,120 @@
       drawWindowWithRoof(backWin);
       drawWindowWithRoof(frontWin);
 
-      // Figurines & Tumbleweed
+      // Figurines, Live Pet, Auto-Cleaner & Tumbleweed
       if (state.weatherEnabled && exclWin.alpha < 0.75) {
+        if (state.theme === 'snow') {
+          const frostTL = ctx.createRadialGradient(0, 0, 8, 0, 0, 175);
+          frostTL.addColorStop(0, 'rgba(185, 228, 255, 0.14)');
+          frostTL.addColorStop(1, 'rgba(185, 228, 255, 0)');
+          ctx.fillStyle = frostTL;
+          ctx.fillRect(0, 0, 180, 180);
+        } else if (state.theme === 'rain') {
+          const rbColors = ['rgba(255,105,97,0.06)', 'rgba(255,214,10,0.06)', 'rgba(50,215,75,0.06)', 'rgba(100,210,255,0.06)', 'rgba(191,90,242,0.05)'];
+          rbColors.forEach((col, ri) => {
+            ctx.save();
+            ctx.strokeStyle = col;
+            ctx.lineWidth = 7;
+            ctx.beginPath();
+            ctx.arc(W * 0.78, 260, 190 - ri * 7, Math.PI * 1.08, Math.PI * 1.92);
+            ctx.stroke();
+            ctx.restore();
+          });
+        }
         if (state.showShovel && shovel.attached) drawSeasonalTool(shovel.x, shovel.y, shovel.angle);
         if (state.showSnowman) drawSeasonalMascot(snowman.x, snowman.y);
+        if (state.autoCleaner) {
+          ctx.save();
+          ctx.translate(simCleaner.x, simCleaner.y);
+          ctx.scale(simCleaner.dir, 1);
+          // Mini sweeper / snowplow
+          ctx.fillStyle = state.theme === 'rain' ? '#FACC15' : state.theme === 'autumn' ? '#EA580C' : state.theme === 'desert' ? '#D97706' : '#F59E0B';
+          rrPath(ctx, -14, -14, 24, 11, 4);
+          ctx.fill();
+          ctx.fillStyle = '#334155';
+          rrPath(ctx, -7, -21, 13, 8, 3);
+          ctx.fill();
+          // Blade in front
+          ctx.fillStyle = '#94A3B8';
+          ctx.fillRect(10, -11, 4, 10);
+          // Flashing beacon
+          const beacon = (Math.floor(state.simTick / 12) % 2) === 0;
+          ctx.fillStyle = beacon ? '#FB923C' : '#FDE047';
+          ctx.beginPath(); ctx.arc(-1, -23, 2.6, 0, Math.PI * 2); ctx.fill();
+          // Wheels
+          ctx.fillStyle = '#0F172A';
+          ctx.beginPath(); ctx.arc(-8, -2, 3.8, 0, Math.PI * 2); ctx.arc(5, -2, 3.8, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        }
+        if (state.showPet) {
+          ctx.save();
+          ctx.translate(simPet.x, simPet.y);
+          // Tail
+          const wag = Math.sin(state.simTick * 0.12) * 3;
+          ctx.strokeStyle = '#EA580C';
+          ctx.lineWidth = 3.2;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(-simPet.dir * 8, -5);
+          ctx.quadraticCurveTo(-simPet.dir * 16, -12 + wag, -simPet.dir * 13, -19 + wag);
+          ctx.stroke();
+          // Body & Head (Ginger Tabby Kitten)
+          ctx.fillStyle = '#F97316';
+          rrPath(ctx, -9, -13, 18, 12, 6);
+          ctx.fill();
+          ctx.beginPath(); ctx.arc(simPet.dir * 4, -18, 8.2, 0, Math.PI * 2); ctx.fill();
+          // Ears
+          ctx.beginPath();
+          ctx.moveTo(simPet.dir * 4 - 6, -23); ctx.lineTo(simPet.dir * 4 - 8, -30); ctx.lineTo(simPet.dir * 4 - 1, -25);
+          ctx.moveTo(simPet.dir * 4 + 1, -25); ctx.lineTo(simPet.dir * 4 + 8, -30); ctx.lineTo(simPet.dir * 4 + 6, -23);
+          ctx.fill();
+          // Tiny cozy red scarf
+          ctx.fillStyle = '#DC2626';
+          rrPath(ctx, -5, -13, 15, 3.5, 1.5);
+          ctx.fill();
+          // Santa hat on kitten in snow
+          if (state.theme === 'snow') {
+            ctx.fillStyle = '#DC2626';
+            ctx.beginPath();
+            ctx.moveTo(simPet.dir * 4 - 6, -25);
+            ctx.lineTo(simPet.dir * 4 - 1, -34);
+            ctx.lineTo(simPet.dir * 4 + 6, -25);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#FFFFFF';
+            rrPath(ctx, simPet.dir * 4 - 7, -26, 14, 3.2, 1.5);
+            ctx.fill();
+            ctx.beginPath(); ctx.arc(simPet.dir * 4 - 1, -34, 2.3, 0, Math.PI * 2); ctx.fill();
+          }
+          // Cursor-tracking golden eyes
+          const ex = simPet.x + simPet.dir * 4;
+          const ey = simPet.y - 18;
+          const edx = pointerPt.x - ex;
+          const edy = pointerPt.y - ey;
+          const edist = Math.max(1, Math.hypot(edx, edy));
+          const ox = (edx / edist) * 1.1;
+          const oy = (edy / edist) * 0.9;
+          if (simPet.blink > 0) {
+            ctx.strokeStyle = '#1E293B';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.moveTo(simPet.dir * 4 - 4.2, -18.5); ctx.lineTo(simPet.dir * 4 - 1.4, -18.5);
+            ctx.moveTo(simPet.dir * 4 + 1.4, -18.5); ctx.lineTo(simPet.dir * 4 + 4.2, -18.5);
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = '#FEF08A';
+            ctx.beginPath(); ctx.arc(simPet.dir * 4 - 2.8, -18.5, 2.1, 0, Math.PI * 2); ctx.arc(simPet.dir * 4 + 2.8, -18.5, 2.1, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#0F172A';
+            ctx.beginPath(); ctx.arc(simPet.dir * 4 - 2.8 + ox, -18.5 + oy, 1.0, 0, Math.PI * 2); ctx.arc(simPet.dir * 4 + 2.8 + ox, -18.5 + oy, 1.0, 0, Math.PI * 2); ctx.fill();
+          }
+          ctx.restore();
+        }
+        for (const b of simBalls) {
+          ctx.fillStyle = b.theme === 'snow' ? '#F8FAFC' : b.theme === 'rain' ? '#60A5FA' : b.theme === 'autumn' ? '#FB923C' : '#FBBF24';
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.28)';
+          ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        }
         if (state.theme === 'desert') {
           for (const tw of tumbleweeds) drawTumbleweed(tw);
         }
@@ -2463,7 +2691,7 @@
 
       if (cycle > 76) {
         sc.fillStyle = '#94A3B8';
-        sc.fillText('→ Установка Snowtop.app v1.3.0 (arm64 + x86_64) в /Applications...', tx + 22, ty + 94);
+        sc.fillText('→ Установка Snowtop.app v1.4.0 (arm64 + x86_64) в /Applications...', tx + 22, ty + 94);
       }
       if (installed) {
         sc.fillStyle = '#34D399';
@@ -2510,7 +2738,7 @@
 
       sc.fillStyle = '#F8FAFC';
       sc.font = '600 13.5px -apple-system, BlinkMacSystemFont, sans-serif';
-      sc.fillText('Snowtop v1.3 · Сезон и наклон ветра', 60, 62);
+      sc.fillText('Snowtop v1.4 · Сезон и наклон ветра', 60, 62);
 
       themes.forEach((t, i) => {
         const bx = 58 + i * 78;
